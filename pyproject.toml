@@ -1,0 +1,52 @@
+[project]
+name = "video-dub"
+version = "0.1.0"
+description = "Auto translate + voice clone dub for videos"
+requires-python = ">=3.11"
+# 核心依赖只放轻量、随时能装的。重依赖放在 extras。
+dependencies = [
+    "pydantic>=2.5",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0",
+    "requests>=2.31",
+    "tqdm>=4.66",
+    # ctranslate2 (whisperx 依赖) 需要 pkg_resources，setuptools 81+ 已移除
+    "setuptools<81",
+]
+
+[project.optional-dependencies]
+# ASR + 翻译（首次跑真活时再装）
+runtime = [
+    "ffmpeg-python>=0.2.0",
+    "openai>=1.30",
+    "numpy<2.0",
+    "whisperx>=3.1",
+    "pyannote-audio>=3.1",
+    # torchaudio 2.5+ 移除了 AudioMetaData，pyannote.audio 3.x 依赖它
+    "torch>=2.1,<2.6",
+    "torchaudio>=2.1,<2.5",
+]
+
+# GUI + 打包
+gui = [
+    "PySide6>=6.6",
+]
+build = [
+    "pyinstaller>=6.0",
+]
+
+[project.scripts]
+video-dub = "video_dub.pipeline.run:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["video_dub"]
+
+[tool.uv]
+dev-dependencies = [
+    "ruff>=0.4",
+    "pytest>=8.0",
+]

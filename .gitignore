@@ -1,0 +1,38 @@
+# 凭据
+.env
+.env.local
+
+# 输入/输出
+inputs/
+outputs/
+refs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 本地模型权重（faster-whisper-large-v3 约 2.9 GB）
+models/
+
+# PyInstaller 产物
+build/
+dist/
+
+# 中间大文件
+*.wav
+*.mp3
+*.mp4
+*.srt
+
+# JSON 默认不入库（中间产物 02_segments/03_translated 等都是 JSON），
+# 但配置和 ComfyUI workflow 是源码的一部分，必须入库
+*.json
+!configs/*.json
+!tts/workflows/*.json
+
+# 临时
+*.tmp
+*.log
+.DS_Store

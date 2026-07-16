@@ -1,0 +1,99 @@
+{
+  "1": {
+    "class_type": "VHS_LoadAudio",
+    "inputs": {
+      "audio_file": "D:\\AI\\Projects\\Mio_Video\\episodes\\S01E01\\audio\\voice_design_candidates\\mio_voice_candidate_b_v1_undefined.wav",
+      "seek_seconds": 0,
+      "duration": 0
+    }
+  },
+  "2": {
+    "class_type": "CharacterVoicesNode",
+    "inputs": {
+      "voice_name": "none",
+      "reference_text": "我只是想，让大家觉得——\n留下我，也不麻烦。\n\n他们说，我可以住一晚。\n一晚也很好。\n我会安静一点。乖一点。\n\n如果这里再整齐一点……\n明天醒来，也许——\n\n再帮一点点，就不会有人后悔了。\n\n……完了。\n\n他还什么都没说。\n可我知道的。\n他们果然还是后悔了。\n\n原来，真的只有一晚。\n\n没人夸我。\n可是，也没人让我走。",
+      "opt_audio_input": [
+        "1",
+        0
+      ]
+    }
+  },
+  "3": {
+    "class_type": "Qwen3TTSEngineNode",
+    "inputs": {
+      "model_size": "1.7B",
+      "device": "cuda",
+      "voice_preset": "None (Zero-shot / Custom)",
+      "language": "Chinese",
+      "instruct": "",
+      "top_k": 50,
+      "top_p": 1.0,
+      "temperature": 0.9,
+      "repetition_penalty": 1.05,
+      "max_new_tokens": 4096,
+      "dtype": "bfloat16",
+      "attn_implementation": "sdpa",
+      "x_vector_only_mode": false,
+      "use_torch_compile": false,
+      "use_cuda_graphs": false,
+      "compile_mode": "default",
+      "asr_use_forced_aligner": false,
+      "asr_translate_target_language": "English",
+      "asr_translate_instruction_override": "Translate the speech from {source_language} into {target_language} text. Return only the translated text.",
+      "runtime_mode": "⚠️ Dedicated Runtime"
+    }
+  },
+  "4": {
+    "class_type": "UnifiedTTSTextNode",
+    "inputs": {
+      "text": "请填写要生成的目标台词。",
+      "narrator_voice": "none",
+      "seed": 26071221,
+      "enable_chunking": true,
+      "max_chars_per_chunk": 400,
+      "chunk_combination_method": "crossfade",
+      "silence_between_chunks_ms": 100,
+      "enable_audio_cache": true,
+      "batch_size": 0,
+      "TTS_engine": [
+        "3",
+        0
+      ],
+      "opt_narrator": [
+        "2",
+        0
+      ]
+    }
+  },
+  "5": {
+    "class_type": "AudioPreviewer",
+    "inputs": {
+      "preview_on_finish": "ON",
+      "trim_start": 0,
+      "trim_end": 0,
+      "loaded_file": "",
+      "volume": 1,
+      "audio": [
+        "4",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "SaveAudioWithPath",
+    "inputs": {
+      "folder_path": "D:\\AI\\Projects\\VoiceClone",
+      "subfolder_name": "candidates",
+      "filename": "authorized_voice_clone_undefined",
+      "suffix": "",
+      "sample_rate": "48000",
+      "bit_depth": "24-bit PCM",
+      "overwrite": false,
+      "normalize_clipping": true,
+      "audio": [
+        "4",
+        0
+      ]
+    }
+  }
+}

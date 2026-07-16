@@ -1,0 +1,66 @@
+# video-dub 默认配置
+# 所有路径相对项目根目录
+
+project:
+  name: video-dub
+
+# 注意：AppConfig 没有 paths 字段，下面这段目前不会被读取（pydantic 直接忽略）。
+# ComfyUI 地址的唯一真相是 tts.comfyui_url，且会被 .env 的 COMFYUI_URL 覆盖。
+paths:
+  inputs: inputs
+  outputs: outputs
+  refs: refs
+  comfyui_workflows: tts/workflows
+
+asr:
+  engine: whisperx
+  device: cpu            # cpu / cuda
+  model: models/faster-whisper-large-v3    # 本地路径绕开 hf_hub_download
+  language: auto         # auto / en / ja
+  align: false           # true 会下载 wav2vec2，受 hf-mirror redirect 限制
+  diarize: false         # 说话人聚类需要 pyannote 模型 + HF_TOKEN
+
+translate:
+  engine: ollama         # openai / ollama
+  model: huihui_ai/gemma-4-abliterated:e4b
+  source_lang: auto
+  target_lang: zh
+  batch_size: 8          # 每批句子数
+  context_window: 3      # 上下文窗口，前后几句
+
+tts:
+  engine: comfyui
+  workflow: tts/workflows/qwen3_voice_clone.api.json
+  # ref_text 必须是 ref_audio 的精确逐字稿，Base 全克隆的质量直接依赖它。
+  # 不配套会让引擎对齐失败：跑满十几分钟后吐出纯静音，且不报错。
+  # 换 ref_audio 时必须同步重做 ref_text（可用 whisper 转写后人工校对）。
+  ref_audio: refs/default_zh_female_43s.wav   # 原件 default_zh_female.wav 90s 里 48% 是静音，裁 0-43.24s
+  ref_text: |
+    我只是想，让大家觉得——留下我，也不麻烦。
+
+    他们说，我可以住一晚。
+    一晚也很好。
+    我会安静一点。乖一点。
+
+    如果这里再整齐一点……
+    明天醒来，也许——
+
+    这个放好。
+    那个也放好。
+    再帮一点点，就不会有人后悔了。
+    一点点就——
+  sample_rate: 24000
+  comfyui_url: http://127.0.0.1:8189
+
+align:
+  method: ffmpeg_atempo  # ffmpeg_atempo / sox_tempo
+  tolerance_ms: 200      # 单句允许误差
+  max_stretch_ratio: 1.5 # 最快 1.5x 拉伸
+  max_compress_ratio: 0.7 # 最慢 0.7x 压缩
+  silence_pad_ms: 150    # 句尾静音
+
+mux:
+  video_codec: copy
+  audio_codec: aac
+  audio_bitrate: 192k
+  burn_subs: false       # 是否烧字幕进画面

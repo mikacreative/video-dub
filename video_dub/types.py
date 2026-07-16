@@ -1,0 +1,68 @@
+"""核心数据类型定义。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Optional
+
+from pydantic import BaseModel, Field
+
+
+class Segment(BaseModel):
+    """单个语音段。"""
+
+    id: int
+    start: float = Field(..., description="起始时间，秒")
+    end: float = Field(..., description="结束时间，秒")
+    text: str = Field(default="", description="原文")
+    translated_text: str = Field(default="", description="翻译后文本")
+    speaker: Optional[str] = Field(default=None, description="说话人标签，如 SPEAKER_00")
+
+
+class Segments(BaseModel):
+    """段落列表 + 元信息。"""
+
+    language: str = "auto"
+    segments: list[Segment] = Field(default_factory=list)
+
+    def to_jsonl(self) -> str:
+        return "\n".join(s.model_dump_json() for s in self.segments)
+
+    def total_duration(self) -> float:
+        if not self.segments:
+            return 0.0
+        return max(s.end for s in self.segments)
+
+
+class JobPaths(BaseModel):
+    """单个 job 的所有产物路径。"""
+
+    job_dir: Path
+    source_video: Path
+    source_audio: Path = Path()       # 01_source.wav
+    segments_raw: Path = Path()       # 02_segments_raw.json
+    segments_translated: Path = Path()  # 03_translated.json
+    tts_dir: Path = Path()            # 04_tts/
+    aligned_audio: Path = Path()       # 05_aligned.wav
+    subtitle_srt: Path = Path()       # 06_subs.srt
+    output_video: Path                # out.mp4
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    @classmethod
+    def create(cls, job_dir: Path, source_video: Path) -> "JobPaths":
+        return cls(
+            job_dir=job_dir,
+            source_video=source_video,
+            source_audio=job_dir / "01_source.wav",
+            segments_raw=job_dir / "02_segments_raw.json",
+            segments_translated=job_dir / "03_translated.json",
+            tts_dir=job_dir / "04_tts",
+            aligned_audio=job_dir / "05_aligned.wav",
+            subtitle_srt=job_dir / "06_subs.srt",
+            output_video=job_dir / "out.mp4",
+        )
+
+    def ensure_dirs(self) -> None:
+        self.job_dir.mkdir(parents=True, exist_ok=True)
+        self.tts_dir.mkdir(parents=True, exist_ok=True)
