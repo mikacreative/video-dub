@@ -33,10 +33,14 @@ SAMPLE_RATE = 16000
 # ---------- 工具 ----------
 
 
-def _atempo_chain(ratio: float) -> str:
-    """ffmpeg atempo 单次限制 0.5–2.0，超出链式拼接。"""
+def _atempo_chain(tempo: float) -> str:
+    """ffmpeg atempo 单次限制 0.5–2.0，超出链式拼接。
+
+    注意 tempo 是「速度倍率」不是「时长比」：atempo=2.0 让音频快一倍、时长减半
+    （实测 10.0s -> 5.01s）。要把 gen_dur 变成 target_dur，倍率 = gen_dur/target_dur。
+    """
     filters: list[str] = []
-    r = ratio
+    r = tempo
     while r > 2.0:
         filters.append("atempo=2.0")
         r /= 2.0
@@ -138,11 +142,14 @@ def _align_one_segment(
         _silence_wav(wav_out, target_dur)
         return target_dur
 
+    # ratio 是时长比（目标/生成）：>1 表示要拉长，<1 表示要缩短。
     ratio = target_dur / gen_dur
 
     if cfg.max_compress_ratio <= ratio <= cfg.max_stretch_ratio:
-        # 变速到目标
-        chain = _atempo_chain(ratio)
+        # 变速到目标。atempo 收的是速度倍率，是时长比的倒数——
+        # 这里曾经直接把 ratio 传进去，导致该加速的段反而被拉长
+        # （实测 13 段里 10 段超 200ms 容差，最差 4778ms）。
+        chain = _atempo_chain(gen_dur / target_dur)
         run_ffmpeg([
             "-i", str(wav_in),
             "-filter:a", chain,

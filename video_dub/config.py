@@ -22,6 +22,8 @@ class ASRConfig(BaseModel):
     language: str = "auto"
     align: bool = True
     diarize: bool = True
+    # faster-whisper 自带的 Silero VAD。关掉会让 Whisper 在片尾静音上编内容。
+    vad_filter: bool = True
 
 
 class TranslateConfig(BaseModel):
