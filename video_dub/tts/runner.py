@@ -109,15 +109,7 @@ def _resolve_workflow_path(cfg: TTSConfig) -> Path:
 
 def run_tts(segs: Segments, ctx: JobContext) -> list[Path]:
     cfg = ctx.config.tts
-
-    ref_audio = Path(cfg.ref_audio)
-    if not ref_audio.is_absolute():
-        ref_audio = resolve_path(cfg.ref_audio)
-    if not ref_audio.exists():
-        raise FileNotFoundError(
-            f"参考音频不存在: {ref_audio}\n"
-            f"  放到 refs/ 目录，或用 --ref-audio 指定。"
-        )
+    # 音色包的存在性已在 config.load_config 里校验过，这里不再重复检查。
 
     wf_path = _resolve_workflow_path(cfg)
     if not wf_path.exists():
@@ -138,6 +130,9 @@ def run_tts(segs: Segments, ctx: JobContext) -> list[Path]:
     total = len(segs.segments)
     t0 = time.time()
 
+    # 说话人 -> 音色的实际使用情况，跑完汇报一次，便于发现聚类标签没配音色
+    voice_used: dict[str, int] = {}
+
     for i, seg in enumerate(segs.segments):
         text = seg.translated_text or seg.text
         if not text.strip():
@@ -145,15 +140,19 @@ def run_tts(segs: Segments, ctx: JobContext) -> list[Path]:
             wavs.append(_empty_wav(out_dir / f"seg_{seg.id:04d}.wav", 1.0))
             continue
 
+        voice = cfg.voice_for(seg.speaker)
+        tag = seg.speaker if seg.speaker in cfg.speakers else f"{seg.speaker or '无标签'}->默认"
+        voice_used[tag] = voice_used.get(tag, 0) + 1
+
         filename = f"seg_{seg.id:04d}"
         seed = random.randint(1, 2**31 - 1)
 
         graph = patch_workflow(
-            workflow, text=text, ref_audio=ref_audio, ref_text=cfg.ref_text,
+            workflow, text=text, ref_audio=voice.resolved_audio(), ref_text=voice.ref_text,
             output_dir=out_dir, filename=filename, seed=seed,
         )
 
-        ctx.log(f"[tts] ({i+1}/{total}) seg {seg.id}: {text[:30]}...")
+        ctx.log(f"[tts] ({i+1}/{total}) seg {seg.id} [{tag}]: {text[:30]}...")
         ctx.progress("04_tts", i / total)
 
         def _on_poll(elapsed: float, timeout: float) -> None:
@@ -179,7 +178,8 @@ def run_tts(segs: Segments, ctx: JobContext) -> list[Path]:
         wavs.append(wav)
 
     elapsed = time.time() - t0
-    ctx.log(f"[tts] 完成 {total} 段，耗时 {elapsed:.1f}s")
+    detail = "，".join(f"{k}×{v}" for k, v in sorted(voice_used.items()))
+    ctx.log(f"[tts] 完成 {total} 段，耗时 {elapsed:.1f}s | 音色分配: {detail}")
     return wavs
 
 

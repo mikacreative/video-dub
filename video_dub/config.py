@@ -15,6 +15,14 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "configs" / "default.yaml"
 
 
+def resolve_path(p: str | Path) -> Path:
+    """相对路径相对项目根解析。"""
+    pp = Path(p)
+    if pp.is_absolute():
+        return pp
+    return (PROJECT_ROOT / pp).resolve()
+
+
 class ASRConfig(BaseModel):
     engine: str = "whisperx"
     device: str = "cuda"
@@ -35,16 +43,43 @@ class TranslateConfig(BaseModel):
     context_window: int = 3
 
 
+class VoicePack(BaseModel):
+    """一个音色 = 参考音频 + 它的精确逐字稿。两者必须成对出现。
+
+    拆开就是灾难：不配套时 Qwen3-TTS 不报错，跑十几分钟后交出纯静音。
+    所以这里绑成一个整体，不允许只给其中一个。
+    """
+
+    ref_audio: str
+    ref_text: str
+
+    def resolved_audio(self) -> Path:
+        p = Path(self.ref_audio)
+        return p if p.is_absolute() else resolve_path(self.ref_audio)
+
+
 class TTSConfig(BaseModel):
     engine: str = "comfyui"
     workflow: str = "tts/workflows/qwen3_voice_clone.api.json"
-    ref_audio: str = "refs/default_zh_female.wav"
+    # 默认音色：没有说话人标签、或标签没在 speakers 里配的段，都用它
+    ref_audio: str = "refs/default_zh_female_41s.wav"
     ref_text: str = ""
+    # 说话人标签 -> 音色。标签由 ASR 的说话人聚类产出（asr.diarize）。
+    speakers: dict[str, VoicePack] = Field(default_factory=dict)
     sample_rate: int = 24000
     comfyui_url: str = "http://127.0.0.1:8189"
     # 单句超时。计时只从 ComfyUI 真正开始执行算起，排队不计入
     # （8189 上的 ComfyUI 是共用的，可能排在别的项目任务后面）。
     timeout_s: float = 600.0
+
+    def default_voice(self) -> VoicePack:
+        return VoicePack(ref_audio=self.ref_audio, ref_text=self.ref_text)
+
+    def voice_for(self, speaker: str | None) -> VoicePack:
+        """按说话人选音色，没配就回落到默认。"""
+        if speaker and speaker in self.speakers:
+            return self.speakers[speaker]
+        return self.default_voice()
 
 
 class AlignConfig(BaseModel):
@@ -85,12 +120,23 @@ def load_config(path: Path | None = None) -> AppConfig:
     if comfy := os.environ.get("COMFYUI_URL"):
         raw.setdefault("tts", {})["comfyui_url"] = comfy
 
-    return AppConfig.model_validate(raw)
+    cfg = AppConfig.model_validate(raw)
+    validate_voices(cfg.tts)
+    return cfg
 
 
-def resolve_path(p: str | Path) -> Path:
-    """相对路径相对项目根解析。"""
-    pp = Path(p)
-    if pp.is_absolute():
-        return pp
-    return (PROJECT_ROOT / pp).resolve()
+def validate_voices(tts: TTSConfig) -> None:
+    """加载时就把音色包的问题拦下来。
+
+    这些错误如果放过去，代价是十几分钟的 TTS 之后拿到一堆静音——
+    在配置加载时报错，比在流水线中段报错便宜几个数量级。
+    """
+    packs = [("默认音色", tts.default_voice())]
+    packs += [(f"speakers.{k}", v) for k, v in tts.speakers.items()]
+
+    for label, pack in packs:
+        if not pack.ref_text.strip():
+            raise ValueError(f"{label}: ref_text 为空。它必须是 ref_audio 的精确逐字稿。")
+        audio = pack.resolved_audio()
+        if not audio.exists():
+            raise FileNotFoundError(f"{label}: 参考音频不存在: {audio}")

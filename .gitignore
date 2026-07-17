@@ -2,10 +2,13 @@
 .env
 .env.local
 
-# 输入/输出
-inputs/
+# 输出（中间产物，随时可重跑）
 outputs/
-refs/
+
+# 输入与参考音色：默认不入库，例外统一放在文件末尾。
+# gitignore 是后面的规则覆盖前面的，例外必须写在 *.wav / *.mp4 之后才生效。
+inputs/*
+refs/*
 
 # Python
 __pycache__/
@@ -36,3 +39,19 @@ dist/
 *.tmp
 *.log
 .DS_Store
+
+# ---- 例外：必须放在最后，否则会被上面的 *.wav / *.mp4 / *.json 盖掉 ----
+
+# 回归样本破例入库：它们是验证的一部分，换台机器没有样本就等于没有验证。
+# 视频已压到 360p，音轨保持原始未改（被测对象是音频，画质无关）。
+!inputs/en_brand_history.mp4
+!inputs/ja_interview_44s.mp4
+!inputs/test_8s.mp4
+
+# 参考音色入库：两个都是 Qwen3-TTS VoiceDesign 合成的虚构音色，不是真人录音，
+# 不涉及真人声音授权。配置校验要求参考音频存在，不入库的话 clone 下来直接跑不起来。
+# 90s 原件一并保留，方便日后换切点重裁（现用的 41s 版就是从它裁的）。
+!refs/male_synth_30s.wav
+!refs/male_synth_30s.txt
+!refs/default_zh_female.wav
+!refs/default_zh_female_41s.wav
