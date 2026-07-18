@@ -13,10 +13,8 @@ import logging
 import sys
 from pathlib import Path
 
-from video_dub.config import load_config, resolve_path
-from video_dub.pipeline.orchestrator import JobContext, run_job
-from video_dub.types import JobPaths
-from video_dub.utils import job_id_for
+from video_dub.pipeline.job import build_job_context, preflight
+from video_dub.pipeline.orchestrator import run_job
 
 
 def setup_logging(verbose: bool) -> None:
@@ -68,6 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-resume", dest="resume", action="store_false",
         help="强制重跑所有 step",
     )
+    p.add_argument("--skip-preflight", action="store_true",
+                   help="跳过启动自检（不建议）")
     p.add_argument("--verbose", "-v", action="store_true")
     return p
 
@@ -80,25 +80,29 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: 输入文件不存在: {args.input}", file=sys.stderr)
         return 2
 
-    # 加载配置
-    config = load_config(args.config)
-    # 命令行覆盖
-    config.translate.target_lang = args.target_lang
-    config.translate.source_lang = args.source_lang
-    if args.ref_audio:
-        config.tts.ref_audio = str(resolve_path(args.ref_audio))
-    if args.ref_text is not None:
-        config.tts.ref_text = args.ref_text
+    try:
+        ctx = build_job_context(
+            args.input,
+            target_lang=args.target_lang, source_lang=args.source_lang,
+            ref_audio=args.ref_audio, ref_text=args.ref_text,
+            config_path=args.config, output_dir=args.output_dir,
+            dry_run=args.dry_run, resume=args.resume,
+        )
+    except ValueError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
 
-    # 路径
-    output_root = resolve_path(args.output_dir) if args.output_dir else resolve_path("outputs")
-    job_id = job_id_for(args.input)
-    # dry-run 单独一个目录。共用的话，mock 产物（空 wav、0 字节 out.mp4）会跟真跑的
-    # 混在同一批文件名下，resume 分不清谁是谁。
-    job_dir = output_root / (f"{job_id}-dry" if args.dry_run else job_id)
-    paths = JobPaths.create(job_dir=job_dir, source_video=args.input.resolve())
-
-    ctx = JobContext(paths=paths, config=config, dry_run=args.dry_run, resume=args.resume)
+    # 启动自检：开跑前把 ffmpeg/模型/服务/音色包查一遍，缺什么当场说清楚。
+    # dry-run 不碰真实服务，跳过服务项。
+    if not args.skip_preflight:
+        report, ok = preflight(ctx.config, need_services=not args.dry_run)
+        print("启动自检：")
+        print(report)
+        if not ok:
+            print("\n有前置条件未满足（见上），修复后重试，或 --skip-preflight 强跑。",
+                  file=sys.stderr)
+            return 3
+        print()
 
     try:
         out = run_job(ctx)
