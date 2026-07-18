@@ -37,14 +37,18 @@
 
 ## M3 多说话人（线已接好，等聚类跑起来）
 
-- [x] speaker → VoicePack 映射 + 加载时校验（已完成，基频验证 226Hz/82Hz）。
-- [ ] **HF token + pyannote 聚类真跑**（阻塞在 token，见下方「待办：HF token」）。
-      注意 hf-mirror 对 gated 模型可能不放行，届时下载这一次要临时直连。
-- [ ] **聚类质量评估**。ja 街访实测：pyannote 对短句快速换人的场景容易切碎/合并，
-      要看实际标签数量是否接近真实人数。
+- [x] speaker → VoicePack 映射 + 加载时校验（基频验证 226Hz/82Hz）。
+- [x] **HF token + pyannote 聚类真跑**。踩坑记录：pyannote 3.x 与 hub 1.x 冲突
+      → 升 pyannote 4 + torch 2.13 + 去掉从未 import 过的 whisperx 依赖；
+      gated 下载必须直连（hub 1.x 校验资源来源，hf-mirror 被拒）；
+      需接受第 3 个 gated 仓库 speaker-diarization-community-1；
+      torchcodec DLL 问题用内存 waveform 直喂绕开。
+- [x] **聚类质量评估**。ja 街访 44s：3 个说话人，主轮换边界与 ASR 内容吻合，
+      backchannel 碎片被重叠时长投票自然压掉。CPU 聚类 15s。
 - [ ] **GUI 音色分配界面**。聚类跑完列出说话人（各带一段原声试听），
       用户为每人挑音色，而不是手改 yaml。
-- 验收：ja 样本至少识别出 2 个说话人并配到不同音色，成品里听感一致。
+- 验收（已过）：ja 样本全链路，成品各说话人段基频 235.3 / 81.9 / 247.4 Hz，
+      男女声在成品里客观可分；时值误差最大 17.4ms，0/21 超标。
 
 ## M4 一键可用壳
 

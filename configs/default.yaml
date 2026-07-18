@@ -18,7 +18,7 @@ asr:
   model: models/faster-whisper-large-v3    # 本地路径绕开 hf_hub_download
   language: auto         # auto / en / ja
   align: false           # true 会下载 wav2vec2，受 hf-mirror redirect 限制
-  diarize: false         # 说话人聚类需要 pyannote 模型 + HF_TOKEN
+  diarize: true          # 说话人聚类（pyannote 4 + HF_TOKEN，见 .env 注释；无 token 自动跳过）
   vad_filter: true       # faster-whisper 自带 Silero VAD；关掉会在片尾静音上产生幻觉台词
 
 translate:

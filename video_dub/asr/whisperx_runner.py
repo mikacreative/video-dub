@@ -140,7 +140,17 @@ def run_asr(ctx: JobContext) -> Segments:
 
 
 def _diarize(segs: list[Segment], audio_path: Path, ctx: JobContext) -> list[Segment]:
-    """用 pyannote.audio 3.x 跑说话人聚类，把标签填回 segments。"""
+    """用 pyannote.audio 4.x 跑说话人聚类，把标签填回 segments。
+
+    实现注意点（每条都是踩过的坑）：
+    - token= 是 pyannote 4 的参数名；3.x 的 use_auth_token 在 hub 1.x 下直接 TypeError。
+    - 音频以内存 waveform 直喂：pyannote 4 的文件解码走 torchcodec，它在
+      Windows 上需要 ffmpeg 共享 DLL，经常加载失败；内存路径完全绕开。
+    - 首次下载模型需要直连 huggingface.co：hub 1.x 会校验资源来源，
+      hf-mirror 过不了；且需要 HF 账号接受 3 个 gated 仓库的条款
+      （speaker-diarization-3.1、segmentation-3.0、speaker-diarization-community-1）。
+    - pyannote 4 返回 DiarizeOutput 包装对象，Annotation 在 .speaker_diarization。
+    """
     hf_token = os.environ.get("HF_TOKEN", "").strip()
     if not hf_token:
         ctx.log("[asr] HF_TOKEN 未设，跳过说话人聚类（所有 speaker=None）")
@@ -148,6 +158,7 @@ def _diarize(segs: list[Segment], audio_path: Path, ctx: JobContext) -> list[Seg
 
     try:
         from pyannote.audio import Pipeline
+        import numpy as np
         import torch
     except ImportError as e:
         ctx.log(f"[asr] pyannote.audio 未装: {e}，跳过聚类")
@@ -155,36 +166,44 @@ def _diarize(segs: list[Segment], audio_path: Path, ctx: JobContext) -> list[Seg
 
     try:
         ctx.log("[asr] 加载 pyannote diarization pipeline...")
-        dia = Pipeline.from_pretrained(
-            "pyannote/speaker-diarization-3.1",
-            use_auth_token=hf_token,
-        )
+        dia = Pipeline.from_pretrained("pyannote/speaker-diarization-3.1", token=hf_token)
         if torch.cuda.is_available():
             dia = dia.to(torch.device("cuda"))
     except Exception as e:
         ctx.log(f"[asr] 聚类 pipeline 加载失败: {e}，跳过")
+        ctx.log("[asr]   （首次使用需直连 huggingface.co 下载，且 HF 账号需接受 "
+                "pyannote 三个 gated 仓库的条款，见 .env 注释）")
         return segs
 
     try:
         ctx.log("[asr] 跑说话人聚类...")
-        diar = dia(str(audio_path))
+        import wave as wavemod
+        with wavemod.open(str(audio_path), "rb") as w:
+            sr = w.getframerate()
+            data = np.frombuffer(
+                w.readframes(w.getnframes()), dtype="<i2"
+            ).astype(np.float32) / 32768.0
+        waveform = torch.from_numpy(data).unsqueeze(0)
+        result = dia({"waveform": waveform, "sample_rate": sr})
+        diar = getattr(result, "speaker_diarization", result)
     except Exception as e:
         ctx.log(f"[asr] 聚类失败: {e}")
         return segs
 
-    # 把 diarize label 指回 segments
-    # diar 是 Annotation 对象，循环每个 seg 找重叠的 speaker
+    # 把 diarize 标签映射回 ASR 段：按重叠时长投票，超短碎片（backchannel）自然被压掉
+    turns = [(t.start, t.end, spk) for t, _, spk in diar.itertracks(yield_label=True)]
     for seg in segs:
-        seg_mid = (seg.start + seg.end) / 2
-        matched = diar.crop(
-            # pyannote 3.x 用 Segment
-            __import__("pyannote.core").Segment(seg.start, seg.end),
-        )
-        speakers = [label for _, _, label in matched.itertracks(yield_label=True)]
-        if speakers:
-            seg.speaker = Counter(speakers).most_common(1)[0][0]
-        # else: speaker 保持 None
+        votes: Counter = Counter()
+        for ts, te, spk in turns:
+            overlap = min(seg.end, te) - max(seg.start, ts)
+            if overlap > 0:
+                votes[spk] += overlap
+        if votes:
+            seg.speaker = votes.most_common(1)[0][0]
+        # else: speaker 保持 None，TTS 会回落默认音色
 
+    n_speakers = len({s.speaker for s in segs if s.speaker})
+    ctx.log(f"[asr] 聚类完成: {n_speakers} 个说话人")
     return segs
 
 
