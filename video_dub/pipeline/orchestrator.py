@@ -184,6 +184,20 @@ def step_align(ctx: JobContext, segs: Segments, wavs: list[Path]) -> Path:
     return ctx.paths.aligned_audio
 
 
+def step_qa(ctx: JobContext, segs: Segments, wavs: list[Path]) -> None:
+    """反向转写 QA。可选、警告不阻断，写 qa_report.json。"""
+    name = "04b_qa"
+    if not ctx.config.qa.enabled or ctx.dry_run:
+        return
+    if _is_done(ctx, name) and (ctx.paths.job_dir / "qa_report.json").exists():
+        ctx.log(f"[skip] {name}: qa_report.json 已存在")
+        return
+    ctx.log(f"[run ] {name}: 反向转写校验 {len(wavs)} 段")
+    from video_dub.qa.runner import run_qa
+    run_qa(segs, wavs, ctx)
+    ctx.step_done(name)
+
+
 def step_separate(ctx: JobContext) -> Path | None:
     """人声/伴奏分离，产出 05_bgm.wav。禁用或 dry-run 时返回 None。"""
     name = "05_separate"
@@ -237,6 +251,7 @@ def run_job(ctx: JobContext) -> Path:
     segs_raw = step_asr(ctx)
     segs_translated = step_translate(ctx, segs_raw)
     wavs = step_tts(ctx, segs_translated)
+    step_qa(ctx, segs_translated, wavs)
     step_align(ctx, segs_translated, wavs)
     step_separate(ctx)
     out = step_mux(ctx)

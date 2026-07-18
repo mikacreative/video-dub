@@ -99,6 +99,19 @@ class TTSConfig(BaseModel):
         return self.default_voice()
 
 
+class QAConfig(BaseModel):
+    """反向转写 QA：把 TTS 生成的 wav 用 whisper 转回文字，与应念文本比对。
+
+    抓的是 TTS 随机性带来的念错/多字/漏字（静音那种严重问题 TTS 已硬失败）。
+    默认只警告不阻断——个别段念错重跑即可；价值在于让念错「可见」，
+    写进 qa_report.json，日志里列出低分段。「就」字缺陷当初就是这么发现的。
+    """
+
+    enabled: bool = True
+    similarity_threshold: float = 0.75  # 归一化相似度低于此值 -> 报警
+    model: str = "models/faster-whisper-large-v3"
+
+
 class SeparateConfig(BaseModel):
     """人声/伴奏分离（保 BGM）。关掉则整轨替换，说话间隙是死寂。"""
 
@@ -127,6 +140,7 @@ class AppConfig(BaseModel):
     asr: ASRConfig = Field(default_factory=ASRConfig)
     translate: TranslateConfig = Field(default_factory=TranslateConfig)
     tts: TTSConfig = Field(default_factory=TTSConfig)
+    qa: QAConfig = Field(default_factory=QAConfig)
     separate: SeparateConfig = Field(default_factory=SeparateConfig)
     align: AlignConfig = Field(default_factory=AlignConfig)
     mux: MuxConfig = Field(default_factory=MuxConfig)

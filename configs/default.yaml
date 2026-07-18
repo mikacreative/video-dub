@@ -76,6 +76,12 @@ tts:
   sample_rate: 24000
   comfyui_url: http://127.0.0.1:8189
 
+# 反向转写 QA：TTS 生成的 wav 转回文字与应念文本比对，念错/漏字会被点名。
+# 警告不阻断，报告写 qa_report.json。
+qa:
+  enabled: true
+  similarity_threshold: 0.75
+
 # 人声/伴奏分离：配音只替换人声，BGM/环境声保留铺底。
 # 关掉则整轨替换，说话间隙是死寂（成品一耳朵假）。
 separate:
