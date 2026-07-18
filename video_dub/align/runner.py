@@ -127,7 +127,7 @@ def _mix_at_timestamps(
 
 
 def _align_one_segment(
-    seg, wav_in: Path, wav_out: Path, cfg: AlignConfig,
+    seg, wav_in: Path, wav_out: Path, cfg: AlignConfig, ctx: JobContext | None = None,
 ) -> float:
     """把单段 wav 对齐到 seg.start..seg.end 区间。返回最终时长。"""
     target_dur = max(0.1, seg.end - seg.start)
@@ -158,7 +158,14 @@ def _align_one_segment(
             str(wav_out),
         ])
     elif gen_dur > target_dur:
-        # 太长：裁到 target_dur
+        # 太长且超出变速能力：裁到 target_dur。这是有损操作——句尾被剪掉。
+        # 正常情况下翻译的时长预算应该避免走到这里；走到了就大声报出来。
+        if ctx is not None:
+            ctx.log(
+                f"[align] !! seg {seg.id} 截断: 生成 {gen_dur:.2f}s > 预算 {target_dur:.2f}s"
+                f"（超出变速上限），剪掉 {gen_dur - target_dur:.2f}s 的尾部。"
+                f" 文本: {(seg.translated_text or seg.text)[:30]}"
+            )
         run_ffmpeg([
             "-i", str(wav_in),
             "-t", f"{target_dur:.3f}",
@@ -204,7 +211,7 @@ def run_align(wavs: list[Path], segs: Segments, ctx: JobContext) -> Path:
     aligned_wavs: list[Path] = []
     for seg, wav in zip(segs.segments, wavs):
         out = align_dir / f"seg_{seg.id:04d}.wav"
-        _align_one_segment(seg, wav, out, cfg)
+        _align_one_segment(seg, wav, out, cfg, ctx)
         aligned_wavs.append(out)
 
     # 2. 按 seg.start 时间戳 amix 拼起来，截断到 total_dur

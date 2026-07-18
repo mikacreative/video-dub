@@ -42,6 +42,31 @@ def run_ffmpeg(args: list[str], check: bool = True) -> subprocess.CompletedProce
     return subprocess.run(cmd, check=check, capture_output=True, text=True)
 
 
+def estimate_f0_median(samples, sr: int) -> float:
+    """自相关法估计基频中位数（Hz）。samples 为归一化 float 单声道数组。
+
+    只统计有声帧（RMS>0.05），无声或估不出返回 0。
+    用途：按说话人原声判性别（成年女声约 165-255Hz，男声约 85-155Hz）。
+    """
+    import numpy as np
+    x = samples / (abs(samples).max() or 1.0)
+    vals = []
+    win = int(sr * 0.04)
+    for i in range(0, len(x) - win, win // 2):
+        frame = x[i:i + win]
+        if (frame ** 2).mean() ** 0.5 < 0.05:
+            continue
+        frame = frame - frame.mean()
+        corr = np.correlate(frame, frame, "full")[win - 1:]
+        lo, hi = int(sr / 400), int(sr / 70)
+        if hi >= len(corr):
+            continue
+        k = int(np.argmax(corr[lo:hi])) + lo
+        if corr[k] > 0.3 * corr[0]:
+            vals.append(sr / k)
+    return float(np.median(vals)) if vals else 0.0
+
+
 def probe_max_volume_db(path: Path) -> float:
     """用 ffmpeg volumedetect 拿峰值电平（dBFS）。纯静音返回 -inf。"""
     require_ffmpeg()

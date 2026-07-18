@@ -24,6 +24,8 @@ class Segments(BaseModel):
 
     language: str = "auto"
     segments: list[Segment] = Field(default_factory=list)
+    # 说话人 -> 从原声估出的性别（"male"/"female"），用于自动选配音音色
+    speaker_genders: dict[str, str] = Field(default_factory=dict)
 
     def to_jsonl(self) -> str:
         return "\n".join(s.model_dump_json() for s in self.segments)
