@@ -29,8 +29,13 @@ from video_dub.types import Segment, Segments
 from video_dub.utils import probe_duration, require_ffmpeg, run_ffmpeg
 
 
-def extract_audio(video_path: Path, audio_path: Path) -> None:
-    """从视频抽 16k mono wav（ASR 友好格式）。"""
+def extract_audio(video_path: Path, audio_path: Path, full_path: Path | None = None) -> None:
+    """从视频抽音轨。
+
+    audio_path: 16k mono（ASR/聚类专用格式）。
+    full_path:  原始采样率与声道数的完整版（供人声分离保 BGM；16k mono 那份
+                喂给分离模型等于先把音质砍了再分）。
+    """
     require_ffmpeg()
     audio_path.parent.mkdir(parents=True, exist_ok=True)
     run_ffmpeg([
@@ -41,6 +46,13 @@ def extract_audio(video_path: Path, audio_path: Path) -> None:
         "-ac", "1",
         str(audio_path),
     ])
+    if full_path is not None:
+        run_ffmpeg([
+            "-i", str(video_path),
+            "-vn",
+            "-acodec", "pcm_s16le",  # 保持原始 -ar/-ac
+            str(full_path),
+        ])
 
 
 def clamp_to_media(segs: list[Segment], media_dur: float, ctx: JobContext) -> list[Segment]:

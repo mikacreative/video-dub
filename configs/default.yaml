@@ -76,6 +76,14 @@ tts:
   sample_rate: 24000
   comfyui_url: http://127.0.0.1:8189
 
+# 人声/伴奏分离：配音只替换人声，BGM/环境声保留铺底。
+# 关掉则整轨替换，说话间隙是死寂（成品一耳朵假）。
+separate:
+  enabled: true
+  model_name: MelBandRoformer_fp16.safetensors   # ComfyUI models 目录里的分离模型
+  comfyui_url: http://127.0.0.1:8189
+  timeout_s: 600
+
 align:
   method: ffmpeg_atempo  # ffmpeg_atempo / sox_tempo
   tolerance_ms: 200      # 单句允许误差

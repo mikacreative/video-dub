@@ -99,6 +99,15 @@ class TTSConfig(BaseModel):
         return self.default_voice()
 
 
+class SeparateConfig(BaseModel):
+    """人声/伴奏分离（保 BGM）。关掉则整轨替换，说话间隙是死寂。"""
+
+    enabled: bool = True
+    model_name: str = "MelBandRoformer_fp16.safetensors"
+    comfyui_url: str = "http://127.0.0.1:8189"
+    timeout_s: float = 600.0
+
+
 class AlignConfig(BaseModel):
     method: str = "ffmpeg_atempo"
     tolerance_ms: int = 200
@@ -118,6 +127,7 @@ class AppConfig(BaseModel):
     asr: ASRConfig = Field(default_factory=ASRConfig)
     translate: TranslateConfig = Field(default_factory=TranslateConfig)
     tts: TTSConfig = Field(default_factory=TTSConfig)
+    separate: SeparateConfig = Field(default_factory=SeparateConfig)
     align: AlignConfig = Field(default_factory=AlignConfig)
     mux: MuxConfig = Field(default_factory=MuxConfig)
 
@@ -136,6 +146,7 @@ def load_config(path: Path | None = None) -> AppConfig:
     # env override
     if comfy := os.environ.get("COMFYUI_URL"):
         raw.setdefault("tts", {})["comfyui_url"] = comfy
+        raw.setdefault("separate", {})["comfyui_url"] = comfy
 
     cfg = AppConfig.model_validate(raw)
     validate_voices(cfg.tts)

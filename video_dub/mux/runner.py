@@ -16,14 +16,16 @@ from video_dub.utils import run_ffmpeg
 def run_mux(ctx: JobContext) -> Path:
     cfg = ctx.config.mux
     src_video = ctx.paths.source_video
-    new_audio = ctx.paths.aligned_audio
+    voice = ctx.paths.aligned_audio
+    bgm = ctx.paths.bgm_audio
     srt = ctx.paths.subtitle_srt
     out = ctx.paths.output_video
 
     if not src_video.exists():
         raise FileNotFoundError(f"原视频不存在: {src_video}")
-    if not new_audio.exists():
-        raise FileNotFoundError(f"新音轨不存在: {new_audio}")
+    if not voice.exists():
+        raise FileNotFoundError(f"配音音轨不存在: {voice}")
+    has_bgm = bgm.exists() and bgm.stat().st_size > 0
 
     has_subs = srt.exists() and srt.stat().st_size > 0
     burn = cfg.burn_subs and has_subs
@@ -32,17 +34,31 @@ def run_mux(ctx: JobContext) -> Path:
     # ffmpeg 8.1 要求所有 -i 在前，所有 -map 在后。先收集输入。
     inputs: list[str] = [
         "-i", str(src_video),  # input 0
-        "-i", str(new_audio),  # input 1
+        "-i", str(voice),      # input 1: 配音人声（mono）
     ]
+    if has_bgm:
+        inputs.extend(["-i", str(bgm)])  # input 2: 分离出的伴奏/环境声（立体声）
+    srt_idx = len(inputs) // 2
     if soft_subs:
-        inputs.extend(["-i", str(srt)])  # input 2
+        inputs.extend(["-i", str(srt)])
 
-    # 然后收集 maps
-    maps: list[str] = ["-map", "0:v:0", "-map", "1:a:0"]
+    # 音频总线：人声居中铺成立体声；有 BGM 就叠上（BGM 保持原电平），
+    # 最后过 EBU R128 响度归一（-16 LUFS 是网络视频通行标准）。
+    filters = ["[1:a]aresample=48000,pan=stereo|c0=0.707*c0|c1=0.707*c0[voice]"]
+    if has_bgm:
+        filters.append("[2:a]aresample=48000,aformat=channel_layouts=stereo[bgm]")
+        filters.append("[voice][bgm]amix=inputs=2:duration=longest"
+                       ":dropout_transition=0:normalize=0[mixed]")
+        mixed = "[mixed]"
+    else:
+        mixed = "[voice]"
+    filters.append(f"{mixed}loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]")
+    filter_complex = ";".join(filters)
+
+    maps: list[str] = ["-map", "0:v:0", "-map", "[aout]"]
     if soft_subs:
-        maps.extend(["-map", "2:s?"])
+        maps.extend(["-map", f"{srt_idx}:s?"])
 
-    # 编码选项
     encoders: list[str] = ["-c:a", cfg.audio_codec, "-b:a", cfg.audio_bitrate,
                           "-ar", "48000", "-ac", "2"]
     if soft_subs:
@@ -61,14 +77,16 @@ def run_mux(ctx: JobContext) -> Path:
     if soft_subs:
         meta.extend(["-metadata:s:s:0", "language=zho"])
 
+    # 不用 -shortest：它靠截断掩盖上游长度错误（曾把 29s 超长音轨"修"没了）。
+    # 音轨长度由 align 的 clamp + BGM 原生长度共同保证 ≈ 视频长度。
     args = [
         *inputs,
+        "-filter_complex", filter_complex,
         *maps,
         *video_enc,
         *encoders,
         *meta,
         "-movflags", "+faststart",
-        "-shortest",
         str(out),
     ]
     run_ffmpeg(args)

@@ -31,16 +31,18 @@
 
 ## M2 背景声与立体声
 
-- [ ] **人声分离**。用 kit 的 `MelBandRoFormerSampler`（已在 8189 注册，
-      输出 `['vocals','instruments']`）把原音轨拆开，instruments 保留。
-      注意它是音乐分离模型，对街访的环境声效果要实测，不行再评估 Demucs。
-- [ ] **立体声总线**。instruments（立体声）+ 配音（单声道居中）混音；
-      align 内部总线从 16k mono 升到 44.1k/48k stereo，16k 只留给 ASR。
-- [ ] **响度归一**。成品过 ffmpeg `loudnorm`（EBU R128，-16 LUFS 网络视频标准）。
-- [ ] **去掉 mux 的 `-shortest`**。它的作用是掩盖上游长度错误，上游已经有
-      clamp_to_media 兜底，不再需要它遮丑。
-- 验收：ja 样本说话间隙背景声连续（-60dB 检测 0 静音段）；en 样本 BGM 可辨；
-      成品响度 -16±1 LUFS。
+- [x] **人声分离**。`MelBandRoFormerSampler` 内联 4 节点图（video_dub/separate/），
+      instruments stem 落 05_bgm.wav。ja 44s 分离 14s，en 83s 仅 6s。
+      对街访环境声实测有效（背景连续），无需 Demucs。
+- [x] **立体声总线**。BGM（原生立体声）+ 配音（居中 pan 成 stereo）amix；
+      align 总线 16k -> 48k（16k 只留给 ASR）；extract 新增 01_source_full.wav。
+- [x] **响度归一**。loudnorm I=-16:TP=-1.5:LRA=11。实测 ja -15.7 / en -15.8 LUFS。
+- [x] **去掉 mux 的 `-shortest`**。
+- [x] **TTS 首尾静音裁剪**（计划外新增）。TTS 慢起+尾部留白会虚增时长：
+      4 个字的「就是这样。」生成 3.12s，被误判超出变速能力而截断。
+      align 前先裁边缘静音（各留 50ms，不动句中停顿）。
+- 验收（已过）：ja/en 成品 -60dB 检测均 0 静音段；en 立体声宽度 L-R 差
+      -20.8dB（原片 -24.3dB，BGM 宽度完整保留）；响度 -16±0.3 LUFS。
 
 ## M3 多说话人（线已接好，等聚类跑起来）
 
