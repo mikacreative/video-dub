@@ -14,7 +14,10 @@ def test_ffmpeg_fail_is_hard():
 
 def test_diarize_fail_is_soft():
     # 聚类缺 token 只是降级到单音色，不该阻断整个 job
-    _, hard = format_report([Check("ffmpeg", True, "ok"), Check("说话人聚类", False, "无 token")])
+    _, hard = format_report([
+        Check("ffmpeg", True, "ok"),
+        Check("说话人聚类", False, "无 token", kind="soft"),
+    ])
     assert not hard
 
 

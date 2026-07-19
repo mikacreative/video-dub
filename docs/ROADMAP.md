@@ -26,6 +26,8 @@
 
 - [x] **GUI 音色分配界面**。聚类跑完列出说话人（各带原声试听），用户点选音色，
       替代手改 yaml。已实现：`video_dub/gui/speaker_voice_dialog.py` + 两阶段 worker。
+- [x] **GUI 环境配置向导**。首次启动自动检测依赖，可视化指引配置 ffmpeg/模型/ComfyUI/
+      Ollama/HF_TOKEN，支持编辑 `.env`。已实现：`video_dub/gui/env_wizard.py`。
 - [ ] **GUI 真实点击测试**。已用 `scripts/smoke_gui.py` 跑通 dry-run 端到端，但真实
       可视化界面（非 patch）的点击冒烟仍待在有显示的环境下补一次。
 - [ ] **PyInstaller 打包验证**。`video_dub.spec` 在干净机器上真跑，或明确放弃

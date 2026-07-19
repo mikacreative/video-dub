@@ -35,7 +35,7 @@ video.mp4
 
 ## 前置条件
 
-**每次运行开头的启动自检会逐项检查以下依赖，缺什么会明确告诉你怎么补。**
+video-dub 不打包 AI 模型和服务，而是调用你本机已安装的成熟工具。以下依赖需要自备：
 
 | 依赖 | 用途 | 说明 |
 |---|---|---|
@@ -44,6 +44,8 @@ video.mp4
 | **ComfyUI** | TTS + 人声分离 | 本地服务，默认 `127.0.0.1:8189`。需装 Qwen3-TTS 和 MelBandRoFormer 节点 |
 | **Ollama** | 翻译 | 本地服务 `127.0.0.1:11434`，`ollama serve` 启动并拉取配置里的模型 |
 | **HF token**（可选） | 说话人聚类 | 不设则跳过聚类、全部用默认音色。见 `.env.example` |
+
+**GUI 提供环境配置向导**：首次启动（无 `.env`）会自动弹出，也可随时从菜单「工具 → 环境检查」打开。向导会逐项检测、给出下载链接或命令，并支持一键编辑 `.env`。
 
 ## 安装
 
@@ -54,8 +56,7 @@ install.bat
 
 它会建虚拟环境、装依赖（首次下载 torch 等约 2GB）、从 `.env.example` 生成 `.env`、检查 ffmpeg。
 
-装完还需手动：把 `faster-whisper-large-v3` 模型下到 `models/`，启动 ComfyUI 和 Ollama。
-要用说话人聚类，在 `.env` 填 `HF_TOKEN`（pyannote 模型需在网页接受条款，`.env.example` 有说明）。
+装完后打开 GUI，按环境配置向导的提示逐项补齐：把 `faster-whisper-large-v3` 模型下到 `models/`，启动 ComfyUI 和 Ollama，按需填 `HF_TOKEN`。
 
 ## 运行
 
@@ -68,10 +69,10 @@ uv run python -m video_dub.pipeline.run --input inputs/your_video.mp4 --target-l
 --dry-run               # 不调真实模型，用 mock 数据跑通流程（验证环境）
 --no-resume             # 强制重跑所有步骤（默认会跳过已完成的）
 --skip-preflight        # 跳过启动自检（不建议）
-
-# GUI（双击）
-video-dub.bat
 ```
+
+GUI 入口：双击 `video-dub.bat`。ASR 识别说话人后会自动弹出音色分配面板；
+首次启动或需要补依赖时，从菜单「工具 → 环境检查」打开配置向导。
 
 ## 输出
 
