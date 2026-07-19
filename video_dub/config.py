@@ -127,6 +127,9 @@ class AlignConfig(BaseModel):
     max_stretch_ratio: float = 1.5
     max_compress_ratio: float = 0.7
     silence_pad_ms: int = 150
+    # 段间淡入淡出，避免 TTS 每段首尾 abrupt start/end 产生的拼接咔哒声。
+    # 15ms 足够消掉 discontinuity click，又不会影响可懂度。
+    fade_ms: int = 15
 
 
 class MuxConfig(BaseModel):

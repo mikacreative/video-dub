@@ -170,12 +170,17 @@ class _SpeakerRow(QWidget):
         return True, ""
 
     def get_voice(self) -> VoicePack | None:
-        """返回选中的 VoicePack；如果用默认/男声则返回 None（让 voice_for 回落）。"""
+        """返回选中的 VoicePack；默认返回 None（让 voice_for 回落）。
+
+        手动指定「男声」时必须返回 male_voice，否则 TTS 会按检测到的性别回落到
+        默认音色——GUI 手动覆盖的意图就丢了。这正是用户反馈「选了男声还是女声」
+        的原因。
+        """
         vtype = self.voice_combo.currentData()
         if vtype == self.VOICE_DEFAULT:
             return None
         if vtype == self.VOICE_MALE and self.male_voice is not None:
-            return None  # 由 TTS.voice_for 按 gender 命中 male_voice
+            return self.male_voice
         # 自定义
         audio = self.ref_audio_edit.text().strip()
         p = Path(audio)
