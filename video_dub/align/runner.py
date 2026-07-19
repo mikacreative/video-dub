@@ -100,11 +100,21 @@ def _mix_at_timestamps(
 
     inputs: list[str] = []
     filters: list[str] = []
+    fade_s = cfg.fade_ms / 1000.0
     for i, (seg, p) in enumerate(zip(segs.segments, parts)):
         inputs.extend(["-i", str(p)])
         delay_ms = int(round(seg.start * 1000))
+        seg_dur = seg.end - seg.start
+        # 每段首尾加淡入淡出，消掉 TTS abrupt start/end 在拼接处的咔哒声
+        if fade_s > 0 and seg_dur > fade_s * 2:
+            fade = (
+                f"afade=t=in:st=0:d={fade_s:.3f},"
+                f"afade=t=out:st={max(0, seg_dur - fade_s):.3f}:d={fade_s:.3f},"
+            )
+        else:
+            fade = ""
         filters.append(
-            f"[{i}:a]aresample={SAMPLE_RATE},adelay={delay_ms}|{delay_ms}[a{i}]"
+            f"[{i}:a]aresample={SAMPLE_RATE},{fade}adelay={delay_ms}|{delay_ms}[a{i}]"
         )
 
     mix_inputs = "".join(f"[a{i}]" for i in range(len(parts)))

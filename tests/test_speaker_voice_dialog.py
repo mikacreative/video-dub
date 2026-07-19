@@ -48,6 +48,26 @@ def test_default_voice_mapping_is_empty(qapp, tmp_path: Path):
     assert dialog.get_mapping() == {}
 
 
+def test_male_voice_mapping(qapp, tmp_path: Path):
+    """手动选男声必须返回 male_voice，不能返回 None 让 gender 回落。"""
+    segs = Segments(
+        language="en",
+        segments=[
+            Segment(id=0, start=0.0, end=1.0, text="Hello", speaker="SPK_00"),
+        ],
+        speaker_genders={"SPK_00": "female"},  # 检测为女，但用户手动选男
+    )
+    default_voice = VoicePack(ref_audio="refs/default.wav", ref_text="default text")
+    male_voice = VoicePack(ref_audio="refs/male.wav", ref_text="male text")
+    dialog = SpeakerVoiceDialog(
+        segs, tmp_path / "source.wav", tmp_path, default_voice, male_voice
+    )
+    row = dialog.rows[0]
+    row.voice_combo.setCurrentIndex(row.voice_combo.findData(_SpeakerRow.VOICE_MALE))
+    mapping = dialog.get_mapping()
+    assert mapping == {"SPK_00": male_voice}
+
+
 def test_custom_voice_mapping(qapp, tmp_path: Path):
     audio = tmp_path / "custom.wav"
     _write_silence_wav(audio)
