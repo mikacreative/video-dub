@@ -91,7 +91,7 @@ def merge_segments(segs: list[Segment], max_gap_s: float, max_dur_s: float,
     for seg in segs[1:]:
         cur = out[-1]
         gap = seg.start - cur.end
-        same_spk = seg.speaker == cur.speaker
+        same_spk = seg.speaker is not None and seg.speaker == cur.speaker
         if same_spk and gap <= max_gap_s and (seg.end - cur.start) <= max_dur_s:
             cur.end = seg.end
             cur.text = f"{cur.text} {seg.text}".strip()
