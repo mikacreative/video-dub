@@ -48,10 +48,11 @@ def test_worker_requests_voice_assignment_and_continues(qapp, tmp_path: Path):
     captured = {"segments": None, "source_audio": None, "tts": None}
     custom = VoicePack(ref_audio=str(tmp_path / "custom.wav"), ref_text="custom text")
 
-    def on_request_voice_assignment(segs, source_audio, tts):
+    def on_request_voice_assignment(segs, source_audio, tts, original_refs):
         captured["segments"] = segs
         captured["source_audio"] = source_audio
         captured["tts"] = tts
+        captured["original_refs"] = original_refs
         worker.set_voice_mapping({"SPK_00": custom})
 
     worker.request_voice_assignment.connect(on_request_voice_assignment)
@@ -64,14 +65,16 @@ def test_worker_requests_voice_assignment_and_continues(qapp, tmp_path: Path):
     with patch("video_dub.gui.app.preflight", return_value=("ok", True)):
         with patch("video_dub.gui.app.step_extract_audio") as mock_extract:
             with patch("video_dub.gui.app.step_asr", return_value=mock_segs) as mock_asr:
-                with patch("video_dub.gui.app.run_job_from_asr", return_value=tmp_path / "out.mp4") as mock_continue:
-                    worker.run()
+                with patch("video_dub.gui.app.build_original_voice_mapping", return_value={"SPK_00": custom}):
+                    with patch("video_dub.gui.app.run_job_from_asr", return_value=tmp_path / "out.mp4") as mock_continue:
+                        worker.run()
 
     assert mock_extract.called
     assert mock_asr.called
     assert captured["segments"] is mock_segs
     assert captured["source_audio"] == ctx.paths.source_audio
     assert captured["tts"] is ctx.config.tts
+    assert captured["original_refs"] == {"SPK_00": custom}
     # 用户映射已写回配置
     assert "SPK_00" in ctx.config.tts.speakers
     assert ctx.config.tts.speakers["SPK_00"].ref_text == "custom text"
@@ -84,14 +87,15 @@ def test_worker_cancels_when_user_closes_dialog(qapp, tmp_path: Path):
     ctx = _make_ctx(tmp_path)
     worker = PipelineWorker(ctx)
 
-    worker.request_voice_assignment.connect(lambda _s, _a, _t: worker.set_voice_mapping(None))
+    worker.request_voice_assignment.connect(lambda _s, _a, _t, _o: worker.set_voice_mapping(None))
 
     mock_segs = Segments(language="en", segments=[])
 
     with patch("video_dub.gui.app.preflight", return_value=("ok", True)):
         with patch("video_dub.gui.app.step_extract_audio"):
             with patch("video_dub.gui.app.step_asr", return_value=mock_segs):
-                with patch("video_dub.gui.app.run_job_from_asr") as mock_continue:
-                    worker.run()
+                with patch("video_dub.gui.app.build_original_voice_mapping", return_value={}):
+                    with patch("video_dub.gui.app.run_job_from_asr") as mock_continue:
+                        worker.run()
 
     assert not mock_continue.called

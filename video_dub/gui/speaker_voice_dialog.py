@@ -31,6 +31,7 @@ class _SpeakerRow(QWidget):
     VOICE_DEFAULT = "default"
     VOICE_MALE = "male"
     VOICE_CUSTOM = "custom"
+    VOICE_ORIGINAL = "original"
 
     def __init__(
         self,
@@ -40,6 +41,7 @@ class _SpeakerRow(QWidget):
         preview_path: Path,
         default_voice: VoicePack,
         male_voice: VoicePack | None,
+        original_ref: VoicePack | None = None,
         parent: QWidget | None = None,
     ):
         super().__init__(parent)
@@ -49,6 +51,7 @@ class _SpeakerRow(QWidget):
         self.preview_path = preview_path
         self.default_voice = default_voice
         self.male_voice = male_voice
+        self.original_ref = original_ref
 
         self._player = QMediaPlayer(self)
         self._audio_output = QAudioOutput(self)
@@ -82,10 +85,15 @@ class _SpeakerRow(QWidget):
 
         # 音色选择
         self.voice_combo = QComboBox()
+        if self.original_ref is not None:
+            self.voice_combo.addItem("原声克隆", self.VOICE_ORIGINAL)
         self.voice_combo.addItem("默认女声", self.VOICE_DEFAULT)
         if self.male_voice is not None:
             self.voice_combo.addItem("男声", self.VOICE_MALE)
         self.voice_combo.addItem("自定义", self.VOICE_CUSTOM)
+        # 有原声参考时默认选原声克隆
+        if self.original_ref is not None:
+            self.voice_combo.setCurrentIndex(0)
         self.voice_combo.currentIndexChanged.connect(self._on_voice_type_changed)
         layout.addWidget(self.voice_combo)
 
@@ -154,7 +162,8 @@ class _SpeakerRow(QWidget):
 
     def validate(self) -> tuple[bool, str]:
         """校验当前行。返回 (ok, error_message)。"""
-        if self.voice_combo.currentData() != self.VOICE_CUSTOM:
+        vtype = self.voice_combo.currentData()
+        if vtype in (self.VOICE_DEFAULT, self.VOICE_MALE, self.VOICE_ORIGINAL):
             return True, ""
         audio = self.ref_audio_edit.text().strip()
         if not audio:
@@ -172,15 +181,16 @@ class _SpeakerRow(QWidget):
     def get_voice(self) -> VoicePack | None:
         """返回选中的 VoicePack；默认返回 None（让 voice_for 回落）。
 
-        手动指定「男声」时必须返回 male_voice，否则 TTS 会按检测到的性别回落到
-        默认音色——GUI 手动覆盖的意图就丢了。这正是用户反馈「选了男声还是女声」
-        的原因。
+        手动指定「男声」或「原声克隆」时必须返回对应 VoicePack，否则 TTS 会按检测
+        到的性别回落到默认音色——GUI 手动覆盖的意图就丢了。
         """
         vtype = self.voice_combo.currentData()
         if vtype == self.VOICE_DEFAULT:
             return None
         if vtype == self.VOICE_MALE and self.male_voice is not None:
             return self.male_voice
+        if vtype == self.VOICE_ORIGINAL and self.original_ref is not None:
+            return self.original_ref
         # 自定义
         audio = self.ref_audio_edit.text().strip()
         p = Path(audio)
@@ -199,6 +209,7 @@ class SpeakerVoiceDialog(QDialog):
         preview_dir: Path,
         default_voice: VoicePack,
         male_voice: VoicePack | None,
+        original_refs: dict[str, VoicePack] | None = None,
         parent: QWidget | None = None,
     ):
         super().__init__(parent)
@@ -210,6 +221,7 @@ class SpeakerVoiceDialog(QDialog):
         self.preview_dir = preview_dir
         self.default_voice = default_voice
         self.male_voice = male_voice
+        self.original_refs = original_refs or {}
         self.rows: list[_SpeakerRow] = []
 
         self._build_ui()
@@ -289,6 +301,7 @@ class SpeakerVoiceDialog(QDialog):
             segs = by_speaker[spk]
             preview_path = self.preview_dir / f"preview_{spk}.wav"
             gender = self.segments.speaker_genders.get(spk)
+            original_ref = self.original_refs.get(spk)
             row = _SpeakerRow(
                 speaker=spk,
                 gender=gender,
@@ -296,6 +309,7 @@ class SpeakerVoiceDialog(QDialog):
                 preview_path=preview_path,
                 default_voice=self.default_voice,
                 male_voice=self.male_voice,
+                original_ref=original_ref,
             )
             self.rows.append(row)
             self.scroll_layout.addWidget(row)
