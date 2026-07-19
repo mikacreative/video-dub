@@ -1,4 +1,5 @@
-@echo off
+﻿@echo off
+chcp 65001 >nul
 REM video-dub GUI 启动器
 REM 双击此文件启动 GUI 窗口
 
