@@ -5,7 +5,10 @@ from __future__ import annotations
 import hashlib
 import shutil
 import subprocess
+import wave as wavemod
 from pathlib import Path
+
+from video_dub.types import Segment
 
 
 def short_hash(text: str, length: int = 8) -> str:
@@ -94,3 +97,97 @@ def probe_duration(path: Path) -> float:
         check=True, capture_output=True, text=True,
     )
     return float(out.stdout.strip())
+
+
+def _write_silence_wav(path: Path, duration_s: float, sample_rate: int) -> None:
+    """写一段单声道 PCM 静音 wav。"""
+    n = max(1, int(duration_s * sample_rate))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wavemod.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sample_rate)
+        w.writeframes(b"\x00\x00" * n)
+
+
+def _probe_wav_sample_rate(path: Path) -> int:
+    """读取 wav 采样率。"""
+    with wavemod.open(str(path), "rb") as w:
+        return w.getframerate()
+
+
+def extract_speaker_preview(
+    source_audio: Path,
+    output_path: Path,
+    segments: list[Segment],
+    max_total_s: float = 8.0,
+    gap_s: float = 0.3,
+) -> None:
+    """从 source_audio 切出指定说话人的片段并拼成一段试听文件。
+
+    每个片段之间插 gap_s 静音，总时长不超过 max_total_s。用于 GUI 说话人
+    音色分配面板的「▶ 试听原声」功能。
+    """
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    if not segments:
+        sr = _probe_wav_sample_rate(source_audio) if source_audio.exists() else 16000
+        _write_silence_wav(output_path, 0.5, sr)
+        return
+
+    require_ffmpeg()
+
+    segments = sorted(segments, key=lambda s: s.start)
+    sr = _probe_wav_sample_rate(source_audio)
+
+    temp_dir = output_path.parent / f".preview_tmp_{output_path.stem}"
+    temp_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        gap_path = temp_dir / "gap.wav"
+        _write_silence_wav(gap_path, gap_s, sr)
+
+        clip_paths: list[Path] = []
+        total = 0.0
+        for seg in segments:
+            dur = seg.end - seg.start
+            if total + dur > max_total_s:
+                dur = max(0.0, max_total_s - total)
+                if dur < 0.2:
+                    break
+            clip_path = temp_dir / f"clip_{len(clip_paths):04d}.wav"
+            run_ffmpeg([
+                "-i", str(source_audio),
+                "-ss", str(seg.start),
+                "-t", str(dur),
+                "-acodec", "pcm_s16le",
+                "-ar", str(sr),
+                "-ac", "1",
+                str(clip_path),
+            ])
+            clip_paths.append(clip_path)
+            total += dur
+            if total >= max_total_s:
+                break
+
+        if not clip_paths:
+            _write_silence_wav(output_path, 0.5, sr)
+            return
+
+        list_path = temp_dir / "concat.txt"
+        lines: list[str] = []
+        for i, clip in enumerate(clip_paths):
+            if i > 0:
+                lines.append(f"file '{gap_path.resolve()}'")
+            lines.append(f"file '{clip.resolve()}'")
+        list_path.write_text("\n".join(lines), encoding="utf-8")
+
+        run_ffmpeg([
+            "-f", "concat",
+            "-safe", "0",
+            "-i", str(list_path),
+            "-acodec", "pcm_s16le",
+            str(output_path),
+        ])
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)

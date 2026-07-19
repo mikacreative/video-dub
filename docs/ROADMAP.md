@@ -20,13 +20,14 @@
 - **M3 多说话人**：pyannote 4 聚类 + 按基频判性别自动配音色。ja 3 说话人音色可分。
 - **M4 一键壳（CLI 路径）**：启动自检（preflight）+ CLI/GUI 共用装配（job.py）
   + install.bat 补全。
-- **M5 护栏**：34 个单测 + 回归脚本。
+- **M5 护栏**：44 个单测 + 回归脚本 + GUI worker 集成测试。
 
 ## 剩余
 
-- [ ] **GUI 音色分配界面**。聚类跑完列出说话人（各带原声试听），用户点选音色，
-      替代手改 yaml。（GUI 已接入自检、已和 CLI 走同一装配，就差这个交互面板。）
-- [ ] **GUI 真实点击测试**。de-drift 后代码 import 通过，但没真起界面点过一遍。
+- [x] **GUI 音色分配界面**。聚类跑完列出说话人（各带原声试听），用户点选音色，
+      替代手改 yaml。已实现：`video_dub/gui/speaker_voice_dialog.py` + 两阶段 worker。
+- [ ] **GUI 真实点击测试**。已用 `scripts/smoke_gui.py` 跑通 dry-run 端到端，但真实
+      可视化界面（非 patch）的点击冒烟仍待在有显示的环境下补一次。
 - [ ] **PyInstaller 打包验证**。`video_dub.spec` 在干净机器上真跑，或明确放弃
       打包、只走 clone+install。达标后 M4「30 分钟从零出片」验收才算全过。
 - [ ] **超预算协商回环**。TTS 实测时长超 1.5x 才回翻译重译。两支样本 0 触发，

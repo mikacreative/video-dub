@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from video_dub.config import AppConfig, resolve_path
+from video_dub.config import AppConfig
 from video_dub.types import JobPaths, Segments
 
 logger = logging.getLogger(__name__)
@@ -249,6 +248,15 @@ def run_job(ctx: JobContext) -> Path:
 
     step_extract_audio(ctx)
     segs_raw = step_asr(ctx)
+    return run_job_from_asr(ctx, segs_raw)
+
+def run_job_from_asr(ctx: JobContext, segs_raw: Segments) -> Path:
+    """从 ASR 结果继续跑剩余流程，返回输出视频路径。
+
+    GUI 的音色分配面板需要在 ASR 后、TTS 前插入交互，因此把后半段拆出来。
+    """
+    ctx.paths.ensure_dirs()
+
     segs_translated = step_translate(ctx, segs_raw)
     wavs = step_tts(ctx, segs_translated)
     step_qa(ctx, segs_translated, wavs)
