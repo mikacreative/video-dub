@@ -1,4 +1,4 @@
-﻿@echo off
+@echo off
 chcp 65001 >nul
 REM video-dub CLI 启动器
 REM 命令行跑 pipeline: video-dub.cmd --input video.mp4 --target-lang zh

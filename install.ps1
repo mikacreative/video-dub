@@ -1,0 +1,103 @@
+﻿# video-dub 一键安装脚本
+# 用途：首次使用前安装依赖（核心 + ASR + 翻译 + GUI）
+# 运行：install.bat 会自动调用本脚本
+
+# 强制 UTF-8 输出，避免中文在 GBK 控制台里乱码
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+
+Write-Host "========================================"
+Write-Host "  video-dub install"
+Write-Host "========================================"
+Write-Host ""
+
+Set-Location -Path $PSScriptRoot
+
+# 1/4 检查 uv 是否在 PATH
+Write-Host "[1/4] 检查 uv..."
+$uv = Get-Command uv -ErrorAction SilentlyContinue
+if (-not $uv) {
+    Write-Host "      uv 未安装，正在自动安装..."
+    Write-Host "      如果安装失败，可手动执行："
+    Write-Host "        powershell -c `"irm https://astral.sh/uv/install.ps1 | iex`""
+    Write-Host ""
+    try {
+        & powershell -ExecutionPolicy ByPass -NoProfile -c "irm https://astral.sh/uv/install.ps1 | iex"
+        $env:PATH = "$env:LOCALAPPDATA\uv;$env:PATH"
+        $uv = Get-Command uv -ErrorAction SilentlyContinue
+        if (-not $uv) {
+            Write-Error "uv 安装后仍找不到。请关闭本窗口，重新打开 cmd 再运行 install.bat"
+            exit 1
+        }
+        Write-Host "      uv 安装完成"
+    } catch {
+        Write-Error "uv 自动安装失败：$_"
+        Write-Host "        https://docs.astral.sh/uv/getting-started/installation/"
+        exit 1
+    }
+} else {
+    Write-Host "      uv 已安装"
+}
+
+# 2/4 创建虚拟环境
+Write-Host ""
+Write-Host "[2/4] 创建虚拟环境..."
+if (Test-Path ".venv") {
+    Write-Host "      .venv 已存在，跳过创建（如需重装请先删除 .venv）"
+} else {
+    uv venv --python 3.12
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "创建虚拟环境失败"
+        exit 1
+    }
+}
+
+# 3/4 安装依赖
+Write-Host ""
+Write-Host "[3/4] 安装依赖（核心 + ASR + 翻译 + GUI）..."
+Write-Host "      首次安装需要下载 torch (~2GB)，请耐心等待"
+Write-Host ""
+uv sync --extra runtime --extra gui
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "依赖安装失败"
+    exit 1
+}
+
+# 4/4 准备 .env 配置
+Write-Host ""
+Write-Host "[4/4] 准备 .env 配置..."
+if (-not (Test-Path ".env")) {
+    Copy-Item ".env.example" ".env"
+    Write-Host "      已从 .env.example 生成 .env，按需填写 HF_TOKEN 等"
+} else {
+    Write-Host "      .env 已存在，跳过"
+}
+
+# 检查 ffmpeg
+Write-Host ""
+$ffmpeg = Get-Command ffmpeg -ErrorAction SilentlyContinue
+if (-not $ffmpeg) {
+    Write-Host "      [警告] ffmpeg 不在 PATH。运行前必须安装："
+    Write-Host "        https://www.gyan.dev/ffmpeg/builds/ 下载后把 bin 加入系统 PATH"
+} else {
+    Write-Host "      ffmpeg 已就绪"
+}
+
+Write-Host ""
+Write-Host "========================================"
+Write-Host "  安装完成"
+Write-Host "========================================"
+Write-Host ""
+Write-Host "运行前还需要（见 README）："
+Write-Host "  - 安装 ffmpeg 并加入系统 PATH"
+if (-not (Test-Path "models\faster-whisper-large-v3")) {
+    Write-Host "  - 下载 faster-whisper-large-v3 模型到 models\ (约 2.9GB)"
+}
+Write-Host "  - 启动 ComfyUI (TTS/人声分离) 和 Ollama (翻译)"
+Write-Host "  - 说话人聚类需在 .env 填 HF_TOKEN"
+Write-Host "  启动自检会在每次运行开头检查以上项，缺什么会明确提示。"
+Write-Host ""
+Write-Host "下一步："
+Write-Host "  - 双击 video-dub.bat 启动 GUI"
+Write-Host "  - 或命令行跑: video-dub.cmd --help"
+Write-Host ""
