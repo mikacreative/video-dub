@@ -34,10 +34,12 @@ from PySide6.QtWidgets import (
     QProgressBar, QPlainTextEdit, QGroupBox, QMessageBox, QDialog,
 )
 
-from video_dub.config import resolve_path, TTSConfig, VoicePack
+from video_dub.config import resolve_path, load_config, TTSConfig, VoicePack
+from video_dub.gui.env_wizard import EnvWizardDialog
 from video_dub.gui.speaker_voice_dialog import SpeakerVoiceDialog
 from video_dub.pipeline.job import build_job_context, preflight
 from video_dub.pipeline.orchestrator import JobContext, run_job_from_asr, step_asr, step_extract_audio
+from video_dub.preflight import run_preflight
 from video_dub.types import Segments
 
 
@@ -126,13 +128,16 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("video-dub")
-        self.setMinimumSize(720, 640)
+        self.setMinimumSize(720, 680)
 
         self.worker: PipelineWorker | None = None
         self.thread: QThread | None = None
         self.last_output: Path | None = None
+        self.config = load_config()
 
         self._build_ui()
+        self._build_menu()
+        self._check_first_run()
 
     # ---------- UI 构建 ----------
 
@@ -168,6 +173,11 @@ class MainWindow(QMainWindow):
         hint = QLabel("音色：ASR 识别说话人后弹出分配面板；默认按性别自动匹配。")
         hint.setStyleSheet("color: gray;")
         layout.addWidget(hint)
+
+        # 环境状态提示
+        self.env_status_label = QLabel("环境状态：未检测")
+        self.env_status_label.setStyleSheet("color: gray;")
+        layout.addWidget(self.env_status_label)
 
         # 语言
         row3 = QHBoxLayout()
@@ -339,6 +349,48 @@ class MainWindow(QMainWindow):
     def _open_output_dir(self) -> None:
         if self.last_output and self.last_output.exists():
             QDesktopServices.openUrl(self.last_output.parent.as_uri())
+
+    def _build_menu(self) -> None:
+        """菜单栏：环境检查入口。"""
+        menu = self.menuBar()
+        tools_menu = menu.addMenu("工具")
+        action_env = tools_menu.addAction("环境检查")
+        action_env.triggered.connect(lambda: self._show_env_wizard(first_run=False))
+
+    def _check_first_run(self) -> None:
+        """首次启动（无 .env）时自动弹出环境向导。"""
+        if not resolve_path(".env").exists():
+            self._show_env_wizard(first_run=True)
+        else:
+            self._update_env_status()
+
+    def _show_env_wizard(self, *, first_run: bool = False) -> None:
+        """显示环境配置向导。"""
+        checks = run_preflight(self.config, need_services=True)
+        dialog = EnvWizardDialog(self.config, checks, first_run=first_run, parent=self)
+        dialog.exec()
+        self._update_env_status()
+
+    def _update_env_status(self) -> None:
+        """更新主界面环境状态标签。"""
+        checks = run_preflight(self.config, need_services=True)
+        _, hard_fail = preflight(self.config, need_services=True)
+        failed = [c.name for c in checks if not c.ok]
+        if not failed:
+            self.env_status_label.setText("环境状态：已就绪")
+            self.env_status_label.setStyleSheet("color: green;")
+        elif hard_fail:
+            self.env_status_label.setText(f"环境状态：硬性依赖未满足：{', '.join(failed)}")
+            self.env_status_label.setStyleSheet("color: red;")
+        else:
+            self.env_status_label.setText(f"环境状态：可选项未就绪：{', '.join(failed)}")
+            self.env_status_label.setStyleSheet("color: orange;")
+
+    def _on_preflight_failed(self) -> None:
+        """worker 启动自检失败后弹出向导。"""
+        self.btn_start.setEnabled(True)
+        self.step_label.setText("环境未就绪")
+        self._show_env_wizard(first_run=False)
 
 
 def main() -> int:
