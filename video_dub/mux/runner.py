@@ -25,7 +25,11 @@ def run_mux(ctx: JobContext) -> Path:
         raise FileNotFoundError(f"原视频不存在: {src_video}")
     if not voice.exists():
         raise FileNotFoundError(f"配音音轨不存在: {voice}")
-    has_bgm = bgm.exists() and bgm.stat().st_size > 0
+    has_bgm = (
+        ctx.config.separate.enabled
+        and bgm.exists()
+        and bgm.stat().st_size > 0
+    )
 
     has_subs = srt.exists() and srt.stat().st_size > 0
     burn = cfg.burn_subs and has_subs
