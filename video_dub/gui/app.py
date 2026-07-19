@@ -41,6 +41,7 @@ from video_dub.pipeline.job import build_job_context, preflight
 from video_dub.pipeline.orchestrator import JobContext, run_job_from_asr, step_asr, step_extract_audio
 from video_dub.preflight import run_preflight
 from video_dub.types import Segments
+from video_dub.voice_clone.runner import build_original_voice_mapping
 
 
 # ---------- 后台 worker ----------
@@ -51,7 +52,7 @@ class PipelineWorker(QObject):
     log = Signal(str)              # 单行日志
     finished = Signal(str)         # 输出视频路径
     error = Signal(str)            # 错误信息
-    request_voice_assignment = Signal(Segments, Path, TTSConfig)  # ASR 后请求音色分配
+    request_voice_assignment = Signal(Segments, Path, TTSConfig, dict)  # ASR 后请求音色分配
 
     def __init__(self, ctx: JobContext):
         super().__init__()
@@ -80,10 +81,16 @@ class PipelineWorker(QObject):
             step_extract_audio(self.ctx)
             segs = step_asr(self.ctx)
 
+            # 尝试为每个说话人提取原声参考音
+            original_refs = build_original_voice_mapping(
+                self.ctx.paths.source_audio_full or self.ctx.paths.source_audio,
+                segs, self.ctx.paths.job_dir, self.ctx,
+            )
+
             # 阶段 2：弹出音色分配面板（主线程 UI）
             self._voice_event.clear()
             self._voice_mapping = None
-            self.request_voice_assignment.emit(segs, self.ctx.paths.source_audio, self.ctx.config.tts)
+            self.request_voice_assignment.emit(segs, self.ctx.paths.source_audio, self.ctx.config.tts, original_refs)
             self._voice_event.wait()
 
             if self._voice_mapping is None:
@@ -306,7 +313,7 @@ class MainWindow(QMainWindow):
         self.thread.start()
 
     def _on_request_voice_assignment(
-        self, segs: Segments, source_audio: Path, tts: TTSConfig
+        self, segs: Segments, source_audio: Path, tts: TTSConfig, original_refs: dict
     ) -> None:
         """ASR 完成后在主线程弹音色分配对话框。"""
         if self.worker is None:
@@ -317,6 +324,7 @@ class MainWindow(QMainWindow):
             self.worker.ctx.paths.job_dir,
             tts.default_voice(),
             tts.male_voice,
+            original_refs=original_refs,
             parent=self,
         )
         if dialog.exec() == QDialog.Accepted:

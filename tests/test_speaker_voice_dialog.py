@@ -133,6 +133,26 @@ def test_validation_rejects_missing_audio(qapp, tmp_path: Path):
     assert "不存在" in err
 
 
+def test_original_voice_mapping(qapp, tmp_path: Path):
+    """选「原声克隆」必须返回 original_ref VoicePack。"""
+    original = VoicePack(ref_audio="refs/original.wav", ref_text="original text")
+    segs = Segments(
+        language="en",
+        segments=[
+            Segment(id=0, start=0.0, end=1.0, text="Hello", speaker="SPK_00"),
+        ],
+    )
+    default_voice = VoicePack(ref_audio="refs/default.wav", ref_text="default text")
+    dialog = SpeakerVoiceDialog(
+        segs, tmp_path / "source.wav", tmp_path, default_voice, None,
+        original_refs={"SPK_00": original},
+    )
+    # 有原声参考时默认选「原声克隆」
+    assert dialog.rows[0].voice_combo.currentData() == _SpeakerRow.VOICE_ORIGINAL
+    mapping = dialog.get_mapping()
+    assert mapping == {"SPK_00": original}
+
+
 def test_unlabeled_segments_shown_as_note(qapp, tmp_path: Path):
     segs = Segments(
         language="en",
