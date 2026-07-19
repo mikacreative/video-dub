@@ -34,10 +34,9 @@ from PySide6.QtWidgets import (
     QProgressBar, QPlainTextEdit, QGroupBox, QMessageBox,
 )
 
-from video_dub.config import load_config, resolve_path
+from video_dub.config import resolve_path
+from video_dub.pipeline.job import build_job_context, preflight
 from video_dub.pipeline.orchestrator import JobContext, run_job
-from video_dub.types import JobPaths
-from video_dub.utils import job_id_for
 
 
 # ---------- 后台 worker ----------
@@ -58,6 +57,13 @@ class PipelineWorker(QObject):
         self.ctx.on_progress = lambda step, pct: self.progress.emit(step, pct)
         self.ctx.on_log = lambda msg: self.log.emit(msg)
         try:
+            # 启动自检：缺 ffmpeg/服务/模型时在这里就停，不跑到中途才炸。
+            # 放在 worker 线程里跑，避免自检的网络探测卡住 UI。
+            report, ok = preflight(self.ctx.config, need_services=not self.ctx.dry_run)
+            self.log.emit("启动自检：\n" + report)
+            if not ok:
+                self.error.emit("前置条件未满足（见日志），修复后重试。")
+                return
             out = run_job(self.ctx)
             self.finished.emit(str(out))
         except Exception:
@@ -125,16 +131,12 @@ class MainWindow(QMainWindow):
         row1.addWidget(btn_browse_video)
         layout.addLayout(row1)
 
-        # 参考音频
-        row2 = QHBoxLayout()
-        row2.addWidget(QLabel("参考音频："))
-        self.ref_audio_edit = QLineEdit()
-        self.ref_audio_edit.setPlaceholderText("用于 voice clone 的参考音频（refs/ 目录下选）")
-        row2.addWidget(self.ref_audio_edit, stretch=1)
-        btn_browse_ref = QPushButton("浏览...")
-        btn_browse_ref.clicked.connect(self._browse_ref)
-        row2.addWidget(btn_browse_ref)
-        layout.addLayout(row2)
+        # 音色说明：不在这里选裸参考音频。ref_audio 必须和 ref_text（精确逐字稿）
+        # 成对才不会让 TTS 静默吐静音；音色统一走 configs/default.yaml 里已校验的
+        # 音色包，男声由聚类按基频自动匹配。（按说话人挑音色的界面见路线图。）
+        hint = QLabel("音色：用 configs/default.yaml 配置的音色包，男声自动匹配。")
+        hint.setStyleSheet("color: gray;")
+        layout.addWidget(hint)
 
         # 语言
         row3 = QHBoxLayout()
@@ -153,7 +155,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(row3)
 
         # dry-run
-        self.dry_run_check = QCheckBox("Dry-run（不调 ComfyUI / WhisperX，用 mock 数据）")
+        self.dry_run_check = QCheckBox("Dry-run（不调 ComfyUI / faster-whisper / Ollama，用 mock 数据）")
         layout.addWidget(self.dry_run_check)
 
         # 开始按钮
@@ -221,37 +223,21 @@ class MainWindow(QMainWindow):
         if path:
             self.input_video_edit.setText(path)
 
-    def _browse_ref(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(
-            self, "选择参考音频",
-            str(resolve_path("refs")),
-            "音频文件 (*.wav *.mp3 *.flac);;所有文件 (*.*)",
-        )
-        if path:
-            self.ref_audio_edit.setText(path)
-
     def _start_pipeline(self) -> None:
         video = self.input_video_edit.text().strip()
         if not video or not Path(video).exists():
             QMessageBox.warning(self, "缺少输入", "请选择有效的视频文件")
             return
 
-        # 构建 JobContext
-        config = load_config()
-        config.translate.target_lang = self.target_lang_combo.currentData()
-        config.translate.source_lang = self.source_lang_combo.currentData()
-
-        ref_audio = self.ref_audio_edit.text().strip()
-        if ref_audio:
-            config.tts.ref_audio = ref_audio
-
-        is_dry = self.dry_run_check.isChecked()
-        output_root = resolve_path("outputs")
-        job_id = job_id_for(Path(video))
-        job_dir = output_root / job_id
-        paths = JobPaths.create(job_dir=job_dir, source_video=Path(video).resolve())
-
-        ctx = JobContext(paths=paths, config=config, dry_run=is_dry, resume=True)
+        # 和 CLI 走同一个装配函数：dry-run 独立目录、preflight、音色包配对
+        # 都由它统一处理，GUI 不再自己拼一份而漂移。
+        ctx = build_job_context(
+            video,
+            target_lang=self.target_lang_combo.currentData(),
+            source_lang=self.source_lang_combo.currentData(),
+            dry_run=self.dry_run_check.isChecked(),
+            resume=True,
+        )
 
         # UI 状态
         self.btn_start.setEnabled(False)

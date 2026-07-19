@@ -24,6 +24,8 @@ class Segments(BaseModel):
 
     language: str = "auto"
     segments: list[Segment] = Field(default_factory=list)
+    # 说话人 -> 从原声估出的性别（"male"/"female"），用于自动选配音音色
+    speaker_genders: dict[str, str] = Field(default_factory=dict)
 
     def to_jsonl(self) -> str:
         return "\n".join(s.model_dump_json() for s in self.segments)
@@ -39,11 +41,13 @@ class JobPaths(BaseModel):
 
     job_dir: Path
     source_video: Path
-    source_audio: Path = Path()       # 01_source.wav
+    source_audio: Path = Path()       # 01_source.wav（16k mono，仅供 ASR/聚类）
+    source_audio_full: Path = Path()  # 01_source_full.wav（原始采样率/声道，供人声分离）
     segments_raw: Path = Path()       # 02_segments_raw.json
     segments_translated: Path = Path()  # 03_translated.json
     tts_dir: Path = Path()            # 04_tts/
-    aligned_audio: Path = Path()       # 05_aligned.wav
+    aligned_audio: Path = Path()       # 05_aligned.wav（配音人声轨）
+    bgm_audio: Path = Path()          # 05_bgm.wav（分离出的伴奏/环境声，可能不存在）
     subtitle_srt: Path = Path()       # 06_subs.srt
     output_video: Path                # out.mp4
 
@@ -55,10 +59,12 @@ class JobPaths(BaseModel):
             job_dir=job_dir,
             source_video=source_video,
             source_audio=job_dir / "01_source.wav",
+            source_audio_full=job_dir / "01_source_full.wav",
             segments_raw=job_dir / "02_segments_raw.json",
             segments_translated=job_dir / "03_translated.json",
             tts_dir=job_dir / "04_tts",
             aligned_audio=job_dir / "05_aligned.wav",
+            bgm_audio=job_dir / "05_bgm.wav",
             subtitle_srt=job_dir / "06_subs.srt",
             output_video=job_dir / "out.mp4",
         )

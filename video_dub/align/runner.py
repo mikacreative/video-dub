@@ -27,7 +27,9 @@ from video_dub.types import Segments
 from video_dub.utils import probe_duration, require_ffmpeg, run_ffmpeg
 
 
-SAMPLE_RATE = 16000
+# 配音人声轨的总线采样率。16k 是 ASR 的规格，不是成品的规格——
+# TTS 原生 24k，压到 16k 是白白丢音质；48k 与成品编码一致。
+SAMPLE_RATE = 48000
 
 
 # ---------- 工具 ----------
@@ -127,20 +129,37 @@ def _mix_at_timestamps(
 
 
 def _align_one_segment(
-    seg, wav_in: Path, wav_out: Path, cfg: AlignConfig,
-) -> float:
-    """把单段 wav 对齐到 seg.start..seg.end 区间。返回最终时长。"""
+    seg, wav_in: Path, wav_out: Path, cfg: AlignConfig, ctx: JobContext | None = None,
+) -> tuple[float, bool]:
+    """把单段 wav 对齐到 seg.start..seg.end 区间。返回 (最终时长, 是否截断)。"""
     target_dur = max(0.1, seg.end - seg.start)
 
     if not wav_in.exists() or wav_in.stat().st_size == 0:
         # wav 异常，直接写静音
         _silence_wav(wav_out, target_dur)
-        return target_dur
+        return target_dur, False
+
+    # 先裁掉 TTS 输出的首尾静音再算时长比：TTS 经常慢起 + 尾部留白，
+    # 实测 4 个字的「就是这样。」生成了 3.12s——不裁的话会被误判为
+    # 超出变速能力而遭截断。只裁边缘（各留 50ms），不动句中停顿。
+    trimmed = wav_out.with_suffix(".trim.wav")
+    run_ffmpeg([
+        "-i", str(wav_in),
+        "-af",
+        "silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05,"
+        "areverse,"
+        "silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05,"
+        "areverse",
+        "-c:a", "pcm_s16le",
+        str(trimmed),
+    ])
+    if trimmed.exists() and trimmed.stat().st_size > 1024:
+        wav_in = trimmed
 
     gen_dur = probe_duration(wav_in)
     if gen_dur <= 0:
         _silence_wav(wav_out, target_dur)
-        return target_dur
+        return target_dur, False
 
     # ratio 是时长比（目标/生成）：>1 表示要拉长，<1 表示要缩短。
     ratio = target_dur / gen_dur
@@ -157,8 +176,16 @@ def _align_one_segment(
             "-c:a", "pcm_s16le",
             str(wav_out),
         ])
+        return target_dur, False
     elif gen_dur > target_dur:
-        # 太长：裁到 target_dur
+        # 太长且超出变速能力：裁到 target_dur。这是有损操作——句尾被剪掉。
+        # 正常情况下翻译的时长预算应该避免走到这里；走到了就大声报出来。
+        if ctx is not None:
+            ctx.log(
+                f"[align] !! seg {seg.id} 截断: 生成 {gen_dur:.2f}s > 预算 {target_dur:.2f}s"
+                f"（超出变速上限），剪掉 {gen_dur - target_dur:.2f}s 的尾部。"
+                f" 文本: {(seg.translated_text or seg.text)[:30]}"
+            )
         run_ffmpeg([
             "-i", str(wav_in),
             "-t", f"{target_dur:.3f}",
@@ -166,6 +193,7 @@ def _align_one_segment(
             "-c:a", "pcm_s16le",
             str(wav_out),
         ])
+        return target_dur, True  # 截断发生
     else:
         # 太短：补静音到 target_dur
         silence = wav_out.with_suffix(".silence.wav")
@@ -180,8 +208,7 @@ def _align_one_segment(
             str(wav_out),
         ])
         silence.unlink(missing_ok=True)
-
-    return target_dur
+        return target_dur, False
 
 
 # ---------- 入口 ----------
@@ -202,10 +229,21 @@ def run_align(wavs: list[Path], segs: Segments, ctx: JobContext) -> Path:
 
     # 1. 每段：变速或裁剪到 target_dur
     aligned_wavs: list[Path] = []
+    truncated: list[int] = []
     for seg, wav in zip(segs.segments, wavs):
         out = align_dir / f"seg_{seg.id:04d}.wav"
-        _align_one_segment(seg, wav, out, cfg)
+        _, was_cut = _align_one_segment(seg, wav, out, cfg, ctx)
+        if was_cut:
+            truncated.append(seg.id)
+        out.with_suffix(".trim.wav").unlink(missing_ok=True)
         aligned_wavs.append(out)
+
+    # 截断真相只有 align 知道（它做的决策），写成 report 供回归脚本消费，
+    # 不让回归脚本用原始 TTS wav 重算——那会把裁静音后能塞进的段误判为截断。
+    import json as _json
+    (ctx.paths.job_dir / "align_report.json").write_text(
+        _json.dumps({"truncated": truncated, "total": len(segs.segments)},
+                    ensure_ascii=False, indent=2), encoding="utf-8")
 
     # 2. 按 seg.start 时间戳 amix 拼起来，截断到 total_dur
     _mix_at_timestamps(aligned_wavs, segs, ctx.paths.aligned_audio, total_dur)

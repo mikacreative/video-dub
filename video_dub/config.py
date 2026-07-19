@@ -32,6 +32,10 @@ class ASRConfig(BaseModel):
     diarize: bool = True
     # faster-whisper 自带的 Silero VAD。关掉会让 Whisper 在片尾静音上编内容。
     vad_filter: bool = True
+    # 相邻同说话人碎片合并：间隔 <= merge_max_gap_s 就并，单元最长 merge_max_dur_s。
+    # 街访类素材的 ASR 段常是 1-2s 半句，不合并的话任何译文都塞不进时间预算。
+    merge_max_gap_s: float = 0.6
+    merge_max_dur_s: float = 9.0
 
 
 class TranslateConfig(BaseModel):
@@ -41,6 +45,10 @@ class TranslateConfig(BaseModel):
     target_lang: str = "zh"
     batch_size: int = 10
     context_window: int = 3
+    # 时长预算：每句译文字数上限 = 段时长(秒) × chars_per_second。
+    # 中文口播自然语速约 4-5 字/秒；对齐环节还能再压 1.4x，这里取 4.5 留余地。
+    # 没有预算约束时，译文塞不进时间窗，align 只能拦腰截断（实测 ja 样本 16/21 段被截）。
+    chars_per_second: float = 4.5
 
 
 class VoicePack(BaseModel):
@@ -65,7 +73,10 @@ class TTSConfig(BaseModel):
     ref_audio: str = "refs/default_zh_female_41s.wav"
     ref_text: str = ""
     # 说话人标签 -> 音色。标签由 ASR 的说话人聚类产出（asr.diarize）。
+    # 手动指定优先级最高；不写则按检测到的性别自动选 male_voice / 默认音色。
     speakers: dict[str, VoicePack] = Field(default_factory=dict)
+    # 检测为男声的说话人自动使用的音色（不设则所有人都用默认音色）
+    male_voice: VoicePack | None = None
     sample_rate: int = 24000
     comfyui_url: str = "http://127.0.0.1:8189"
     # 单句超时。计时只从 ComfyUI 真正开始执行算起，排队不计入
@@ -75,11 +86,39 @@ class TTSConfig(BaseModel):
     def default_voice(self) -> VoicePack:
         return VoicePack(ref_audio=self.ref_audio, ref_text=self.ref_text)
 
-    def voice_for(self, speaker: str | None) -> VoicePack:
-        """按说话人选音色，没配就回落到默认。"""
+    def voice_for(self, speaker: str | None, gender: str | None = None) -> VoicePack:
+        """选音色：手动映射 > 检测性别 > 默认。
+
+        性别自动匹配的教训：第一版音色映射是手写死的（SPEAKER_01 -> 男声），
+        第一次上真实素材就男女装反——聚类标签的编号顺序和性别毫无关系。
+        """
         if speaker and speaker in self.speakers:
             return self.speakers[speaker]
+        if gender == "male" and self.male_voice is not None:
+            return self.male_voice
         return self.default_voice()
+
+
+class QAConfig(BaseModel):
+    """反向转写 QA：把 TTS 生成的 wav 用 whisper 转回文字，与应念文本比对。
+
+    抓的是 TTS 随机性带来的念错/多字/漏字（静音那种严重问题 TTS 已硬失败）。
+    默认只警告不阻断——个别段念错重跑即可；价值在于让念错「可见」，
+    写进 qa_report.json，日志里列出低分段。「就」字缺陷当初就是这么发现的。
+    """
+
+    enabled: bool = True
+    similarity_threshold: float = 0.75  # 归一化相似度低于此值 -> 报警
+    model: str = "models/faster-whisper-large-v3"
+
+
+class SeparateConfig(BaseModel):
+    """人声/伴奏分离（保 BGM）。关掉则整轨替换，说话间隙是死寂。"""
+
+    enabled: bool = True
+    model_name: str = "MelBandRoformer_fp16.safetensors"
+    comfyui_url: str = "http://127.0.0.1:8189"
+    timeout_s: float = 600.0
 
 
 class AlignConfig(BaseModel):
@@ -101,6 +140,8 @@ class AppConfig(BaseModel):
     asr: ASRConfig = Field(default_factory=ASRConfig)
     translate: TranslateConfig = Field(default_factory=TranslateConfig)
     tts: TTSConfig = Field(default_factory=TTSConfig)
+    qa: QAConfig = Field(default_factory=QAConfig)
+    separate: SeparateConfig = Field(default_factory=SeparateConfig)
     align: AlignConfig = Field(default_factory=AlignConfig)
     mux: MuxConfig = Field(default_factory=MuxConfig)
 
@@ -119,6 +160,7 @@ def load_config(path: Path | None = None) -> AppConfig:
     # env override
     if comfy := os.environ.get("COMFYUI_URL"):
         raw.setdefault("tts", {})["comfyui_url"] = comfy
+        raw.setdefault("separate", {})["comfyui_url"] = comfy
 
     cfg = AppConfig.model_validate(raw)
     validate_voices(cfg.tts)
@@ -132,6 +174,8 @@ def validate_voices(tts: TTSConfig) -> None:
     在配置加载时报错，比在流水线中段报错便宜几个数量级。
     """
     packs = [("默认音色", tts.default_voice())]
+    if tts.male_voice is not None:
+        packs.append(("male_voice", tts.male_voice))
     packs += [(f"speakers.{k}", v) for k, v in tts.speakers.items()]
 
     for label, pack in packs:

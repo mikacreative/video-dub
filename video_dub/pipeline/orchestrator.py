@@ -58,7 +58,9 @@ def _is_done(ctx: JobContext, name: str) -> bool:
 def step_extract_audio(ctx: JobContext) -> None:
     """从视频拆音轨（16k mono wav）。"""
     name = "01_extract"
-    if _is_done(ctx, name) and ctx.paths.source_audio.exists():
+    # source_audio_full 是后来加的产物：老 job 的 marker 在但它不在，必须重跑
+    if _is_done(ctx, name) and ctx.paths.source_audio.exists() \
+            and ctx.paths.source_audio_full.exists():
         ctx.log(f"[skip] {name}: {ctx.paths.source_audio}")
         return
 
@@ -69,9 +71,11 @@ def step_extract_audio(ctx: JobContext) -> None:
         # dry-run 模式：复制源视频的 wav 假设（实际 dry-run 不依赖真视频）
         ctx.paths.source_audio.parent.mkdir(parents=True, exist_ok=True)
         ctx.paths.source_audio.write_bytes(b"")  # 空文件占位
+        ctx.paths.source_audio_full.write_bytes(b"")
     else:
         from video_dub.asr.whisperx_runner import extract_audio
-        extract_audio(ctx.paths.source_video, ctx.paths.source_audio)
+        extract_audio(ctx.paths.source_video, ctx.paths.source_audio,
+                      full_path=ctx.paths.source_audio_full)
 
     ctx.progress(name, 1.0)
     ctx.step_done(name)
@@ -180,6 +184,43 @@ def step_align(ctx: JobContext, segs: Segments, wavs: list[Path]) -> Path:
     return ctx.paths.aligned_audio
 
 
+def step_qa(ctx: JobContext, segs: Segments, wavs: list[Path]) -> None:
+    """反向转写 QA。可选、警告不阻断，写 qa_report.json。"""
+    name = "04b_qa"
+    if not ctx.config.qa.enabled or ctx.dry_run:
+        return
+    if _is_done(ctx, name) and (ctx.paths.job_dir / "qa_report.json").exists():
+        ctx.log(f"[skip] {name}: qa_report.json 已存在")
+        return
+    ctx.log(f"[run ] {name}: 反向转写校验 {len(wavs)} 段")
+    from video_dub.qa.runner import run_qa
+    run_qa(segs, wavs, ctx)
+    ctx.step_done(name)
+
+
+def step_separate(ctx: JobContext) -> Path | None:
+    """人声/伴奏分离，产出 05_bgm.wav。禁用或 dry-run 时返回 None。"""
+    name = "05_separate"
+    if not ctx.config.separate.enabled:
+        ctx.log(f"[skip] {name}: separate.enabled=false（整轨替换，无 BGM）")
+        return None
+    if ctx.dry_run:
+        ctx.log(f"[skip] {name}: dry-run")
+        return None
+    if _is_done(ctx, name) and ctx.paths.bgm_audio.exists():
+        ctx.log(f"[skip] {name}: {ctx.paths.bgm_audio}")
+        return ctx.paths.bgm_audio
+
+    ctx.log(f"[run ] {name}: 人声/伴奏分离（MelBandRoFormer）")
+    ctx.progress(name, 0.0)
+    from video_dub.separate.runner import run_separate
+    bgm = run_separate(ctx)
+    ctx.progress(name, 1.0)
+    ctx.step_done(name)
+    ctx.log(f"[done] {name}: {bgm}")
+    return bgm
+
+
 def step_mux(ctx: JobContext) -> Path:
     name = "06_mux"
     if _is_done(ctx, name) and ctx.paths.output_video.exists():
@@ -210,7 +251,9 @@ def run_job(ctx: JobContext) -> Path:
     segs_raw = step_asr(ctx)
     segs_translated = step_translate(ctx, segs_raw)
     wavs = step_tts(ctx, segs_translated)
+    step_qa(ctx, segs_translated, wavs)
     step_align(ctx, segs_translated, wavs)
+    step_separate(ctx)
     out = step_mux(ctx)
 
     ctx.log(f"=== 完成: {out}")

@@ -140,8 +140,14 @@ def run_tts(segs: Segments, ctx: JobContext) -> list[Path]:
             wavs.append(_empty_wav(out_dir / f"seg_{seg.id:04d}.wav", 1.0))
             continue
 
-        voice = cfg.voice_for(seg.speaker)
-        tag = seg.speaker if seg.speaker in cfg.speakers else f"{seg.speaker or '无标签'}->默认"
+        gender = segs.speaker_genders.get(seg.speaker) if seg.speaker else None
+        voice = cfg.voice_for(seg.speaker, gender)
+        if seg.speaker in cfg.speakers:
+            tag = f"{seg.speaker}(手动)"
+        elif gender == "male" and cfg.male_voice is not None:
+            tag = f"{seg.speaker}(male)"
+        else:
+            tag = f"{seg.speaker or '无标签'}->默认"
         voice_used[tag] = voice_used.get(tag, 0) + 1
 
         filename = f"seg_{seg.id:04d}"

@@ -19,12 +19,18 @@ dependencies = [
 runtime = [
     "ffmpeg-python>=0.2.0",
     "openai>=1.30",
-    "numpy<2.0",
-    "whisperx>=3.1",
-    "pyannote-audio>=3.1",
-    # torchaudio 2.5+ 移除了 AudioMetaData，pyannote.audio 3.x 依赖它
-    "torch>=2.1,<2.6",
-    "torchaudio>=2.1,<2.5",
+    # numpy<2 的旧 pin 已不需要：ctranslate2>=4.3.1 支持 numpy 2，
+    # 且 pyannote 4.x 反过来要求 numpy>=2
+    "numpy>=2.0",
+    # 直接用 faster-whisper，不装 whisperx——代码里从未 import 过 whisperx，
+    # 它还把 pyannote 锁在 3.x（3.x 用的旧 hub API 与 huggingface-hub 1.x 冲突，
+    # 表现为 hf_hub_download() got an unexpected keyword argument 'use_auth_token'）
+    "faster-whisper>=1.1",
+    # pyannote 4.x 全系要求 torchaudio>=2.8（旧 pin torch<2.6 是为 pyannote 3.x
+    # 的 AudioMetaData 设的，随 3.x 一起过时）
+    "pyannote-audio>=4.0.7",
+    "torch>=2.8,<3.0",
+    "torchaudio>=2.8,<3.0",
 ]
 
 # GUI + 打包
