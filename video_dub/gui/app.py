@@ -3,7 +3,6 @@
 布局：
 ┌─ 输入区 ──────────────────────────────────┐
 │ 输入视频：  [_______________] [浏览]      │
-│ 参考音频：  [_______________] [浏览]      │
 │ 目标语言：  [zh ▼]    源语言：[auto ▼]   │
 │ □ Dry-run                                │
 │              [ 开始 ]                     │
@@ -17,26 +16,29 @@
 └───────────────────────────────────────────┘
 
 后台线程跑 pipeline，通过 Signal/Slot 把 progress/log 传回 UI。
+ASR 完成后会弹出说话人音色分配对话框，用户确认后再继续 TTS。
 """
 
 from __future__ import annotations
 
-import os
 import sys
+import threading
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThread, Signal, Qt
+from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtGui import QFont, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QFileDialog, QComboBox, QCheckBox,
-    QProgressBar, QPlainTextEdit, QGroupBox, QMessageBox,
+    QProgressBar, QPlainTextEdit, QGroupBox, QMessageBox, QDialog,
 )
 
-from video_dub.config import resolve_path
+from video_dub.config import resolve_path, TTSConfig, VoicePack
+from video_dub.gui.speaker_voice_dialog import SpeakerVoiceDialog
 from video_dub.pipeline.job import build_job_context, preflight
-from video_dub.pipeline.orchestrator import JobContext, run_job
+from video_dub.pipeline.orchestrator import JobContext, run_job_from_asr, step_asr, step_extract_audio
+from video_dub.types import Segments
 
 
 # ---------- 后台 worker ----------
@@ -47,10 +49,17 @@ class PipelineWorker(QObject):
     log = Signal(str)              # 单行日志
     finished = Signal(str)         # 输出视频路径
     error = Signal(str)            # 错误信息
+    request_voice_assignment = Signal(Segments, Path, TTSConfig)  # ASR 后请求音色分配
 
     def __init__(self, ctx: JobContext):
         super().__init__()
         self.ctx = ctx
+        self._voice_mapping: dict[str, VoicePack] | None = None
+        self._voice_event = threading.Event()
+
+    def set_voice_mapping(self, mapping: dict[str, VoicePack] | None) -> None:
+        self._voice_mapping = mapping
+        self._voice_event.set()
 
     def run(self) -> None:
         # 把 JobContext 的回调接到 Signal
@@ -64,7 +73,31 @@ class PipelineWorker(QObject):
             if not ok:
                 self.error.emit("前置条件未满足（见日志），修复后重试。")
                 return
-            out = run_job(self.ctx)
+
+            # 阶段 1：提取音轨 + ASR（说话人聚类在这里完成）
+            step_extract_audio(self.ctx)
+            segs = step_asr(self.ctx)
+
+            # 阶段 2：弹出音色分配面板（主线程 UI）
+            self._voice_event.clear()
+            self._voice_mapping = None
+            self.request_voice_assignment.emit(segs, self.ctx.paths.source_audio, self.ctx.config.tts)
+            self._voice_event.wait()
+
+            if self._voice_mapping is None:
+                self.error.emit("用户取消了音色分配。")
+                return
+
+            # 把用户选择写回配置，TTS 会按 voice_for 命中
+            for spk, pack in self._voice_mapping.items():
+                self.ctx.config.tts.speakers[spk] = pack
+            if self._voice_mapping:
+                self.log.emit("[gui] 说话人音色映射:\n" + "\n".join(
+                    f"  {spk} -> {pack.ref_audio}" for spk, pack in self._voice_mapping.items()
+                ))
+
+            # 阶段 3：从 ASR 结果继续跑后续流程
+            out = run_job_from_asr(self.ctx, segs)
             self.finished.emit(str(out))
         except Exception:
             self.error.emit(traceback.format_exc())
@@ -131,10 +164,8 @@ class MainWindow(QMainWindow):
         row1.addWidget(btn_browse_video)
         layout.addLayout(row1)
 
-        # 音色说明：不在这里选裸参考音频。ref_audio 必须和 ref_text（精确逐字稿）
-        # 成对才不会让 TTS 静默吐静音；音色统一走 configs/default.yaml 里已校验的
-        # 音色包，男声由聚类按基频自动匹配。（按说话人挑音色的界面见路线图。）
-        hint = QLabel("音色：用 configs/default.yaml 配置的音色包，男声自动匹配。")
+        # 音色说明：默认按性别自动匹配，可在 ASR 后弹窗中逐说话人覆盖。
+        hint = QLabel("音色：ASR 识别说话人后弹出分配面板；默认按性别自动匹配。")
         hint.setStyleSheet("color: gray;")
         layout.addWidget(hint)
 
@@ -256,11 +287,32 @@ class MainWindow(QMainWindow):
         self.worker.log.connect(self._on_log)
         self.worker.finished.connect(self._on_finished)
         self.worker.error.connect(self._on_error)
+        # ASR 后弹音色分配面板：worker 用 Event 阻塞，等主线程 UI 返回后再继续
+        self.worker.request_voice_assignment.connect(self._on_request_voice_assignment)
         self.worker.finished.connect(self.thread.quit)
         self.worker.error.connect(self.thread.quit)
         self.thread.finished.connect(self.thread.deleteLater)
 
         self.thread.start()
+
+    def _on_request_voice_assignment(
+        self, segs: Segments, source_audio: Path, tts: TTSConfig
+    ) -> None:
+        """ASR 完成后在主线程弹音色分配对话框。"""
+        if self.worker is None:
+            return
+        dialog = SpeakerVoiceDialog(
+            segs,
+            source_audio,
+            self.worker.ctx.paths.job_dir,
+            tts.default_voice(),
+            tts.male_voice,
+            parent=self,
+        )
+        if dialog.exec() == QDialog.Accepted:
+            self.worker.set_voice_mapping(dialog.get_mapping())
+        else:
+            self.worker.set_voice_mapping(None)
 
     def _on_progress(self, step: str, pct: float) -> None:
         self.progress_bar.setValue(int(pct * 100))

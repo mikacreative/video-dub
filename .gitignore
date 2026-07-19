@@ -39,6 +39,7 @@ dist/
 *.tmp
 *.log
 .DS_Store
+.serena/
 
 # ---- 例外：必须放在最后，否则会被上面的 *.wav / *.mp4 / *.json 盖掉 ----
 
