@@ -81,9 +81,12 @@ class PipelineWorker(QObject):
             step_extract_audio(self.ctx)
             segs = step_asr(self.ctx)
 
-            # 尝试为每个说话人提取原声参考音
+            # 尝试为每个说话人提取原声参考音。
+            # 用 16k mono 的 source_audio（ASR/聚类实际用的那份），而不是
+            # 保留原始声道数的 source_audio_full；VR/立体声素材的原始声道
+            # 布局 downmix 后容易电平异常，导致参考音被静音检测刷掉。
             original_refs = build_original_voice_mapping(
-                self.ctx.paths.source_audio_full or self.ctx.paths.source_audio,
+                self.ctx.paths.source_audio,
                 segs, self.ctx.paths.job_dir, self.ctx,
             )
 

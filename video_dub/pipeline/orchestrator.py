@@ -57,9 +57,11 @@ def _is_done(ctx: JobContext, name: str) -> bool:
 def step_extract_audio(ctx: JobContext) -> None:
     """从视频拆音轨（16k mono wav）。"""
     name = "01_extract"
-    # source_audio_full 是后来加的产物：老 job 的 marker 在但它不在，必须重跑
+    # source_audio_full / source_audio_binaural 是后来加的产物：老 job 的 marker
+    # 在但它们不在，必须重跑
     if _is_done(ctx, name) and ctx.paths.source_audio.exists() \
-            and ctx.paths.source_audio_full.exists():
+            and ctx.paths.source_audio_full.exists() \
+            and ctx.paths.source_audio_binaural.exists():
         ctx.log(f"[skip] {name}: {ctx.paths.source_audio}")
         return
 
@@ -71,10 +73,23 @@ def step_extract_audio(ctx: JobContext) -> None:
         ctx.paths.source_audio.parent.mkdir(parents=True, exist_ok=True)
         ctx.paths.source_audio.write_bytes(b"")  # 空文件占位
         ctx.paths.source_audio_full.write_bytes(b"")
+        ctx.paths.source_audio_binaural.write_bytes(b"")
     else:
         from video_dub.asr.whisperx_runner import extract_audio
         extract_audio(ctx.paths.source_video, ctx.paths.source_audio,
                       full_path=ctx.paths.source_audio_full)
+
+        # 空间音频预处理：探测格式并生成 Binaural 工作轨
+        from video_dub.spatial.detect import probe_spatial_format
+        from video_dub.spatial.decoder import ensure_binaural_working_track
+        fmt = probe_spatial_format(ctx.paths.source_audio_full, ctx.config.spatial)
+        ctx.log(f"[extract] 空间音频格式: {fmt}")
+        ensure_binaural_working_track(
+            ctx.paths.source_audio_full,
+            ctx.paths.source_audio_binaural,
+            fmt,
+            ctx.config.spatial,
+        )
 
     ctx.progress(name, 1.0)
     ctx.step_done(name)
@@ -158,6 +173,108 @@ def step_tts(ctx: JobContext, segs: Segments) -> list[Path]:
     ctx.step_done(name)
     ctx.log(f"[done] {name}: 生成 {len(wavs)} 个 wav")
     return wavs
+
+
+def step_localize(ctx: JobContext, segs: Segments) -> dict[int, tuple[float, float]]:
+    """为每个 ASR 段估计说话人方位，写 spatial_report.json。
+
+    返回 {seg_id: (azimuth_deg, confidence)}。
+    """
+    name = "02b_localize"
+    if _is_done(ctx, name) and ctx.paths.spatial_report.exists():
+        ctx.log(f"[skip] {name}: {ctx.paths.spatial_report}")
+        import json
+        data = json.loads(ctx.paths.spatial_report.read_text(encoding="utf-8"))
+        return {d["seg_id"]: (d["azimuth_deg"], d["confidence"]) for d in data}
+
+    ctx.log(f"[run ] {name}: 说话人方位估计")
+    ctx.progress(name, 0.0)
+
+    if ctx.dry_run:
+        # dry-run：全部居中，也写 report 供 resume 判断
+        locations = {s.id: (0.0, 1.0) for s in segs.segments}
+        import json
+        ctx.paths.spatial_report.write_text(
+            json.dumps(
+                [{"seg_id": s.id, "azimuth_deg": 0.0, "confidence": 1.0,
+                  "itd_samples": 0.0, "ild_db": 0.0} for s in segs.segments],
+                ensure_ascii=False, indent=2,
+            ),
+            encoding="utf-8",
+        )
+    else:
+        from video_dub.spatial.localizer import estimate_speaker_locations, write_spatial_report
+        locs = estimate_speaker_locations(
+            ctx.paths.source_audio_binaural, segs, ctx.config.spatial,
+        )
+        write_spatial_report(locs, ctx.paths.spatial_report)
+        locations = {loc.seg_id: (loc.azimuth_deg, loc.confidence) for loc in locs}
+
+    ctx.progress(name, 1.0)
+    ctx.step_done(name)
+    ctx.log(f"[done] {name}: {len(locations)} 段已定位")
+    return locations
+
+
+def step_spatialize(
+    ctx: JobContext,
+    segs: Segments,
+    wavs: list[Path],
+    locations: dict[int, tuple[float, float]],
+) -> list[Path]:
+    """把 TTS 单声道 wav 按估计方位渲染为 Binaural 立体声。
+
+    返回新的 binaural wav 路径列表（按 seg id 排序）。
+    """
+    name = "04b_spatialize"
+    out_dir = ctx.paths.job_dir / "04_spatialized"
+
+    if _is_done(ctx, name):
+        ctx.log(f"[skip] {name}: marker 存在")
+        wavs_out = sorted(out_dir.rglob("seg_*.wav"), key=lambda p: p.stem)
+        if len(wavs_out) != len(segs.segments):
+            raise RuntimeError(
+                f"{name} marker 存在但 wav 数对不上（找到 {len(wavs_out)}，需要 "
+                f"{len(segs.segments)}）: {out_dir}\n  用 --no-resume 重跑这一步。"
+            )
+        return wavs_out
+
+    ctx.log(f"[run ] {name}: TTS 空间化 {len(wavs)} 句")
+    ctx.progress(name, 0.0)
+
+    if ctx.dry_run:
+        # dry-run：生成双声道占位，让 align/mux 也走立体声路径
+        import wave as wavemod
+        out_dir.mkdir(parents=True, exist_ok=True)
+        wavs_out: list[Path] = []
+        for p in wavs:
+            dst = out_dir / p.name
+            dur = 0.5
+            if p.exists():
+                from video_dub.utils import probe_duration
+                try:
+                    dur = max(0.1, probe_duration(p))
+                except Exception:
+                    pass
+            n = max(1, int(dur * 48000))
+            with wavemod.open(str(dst), "wb") as wf:
+                wf.setnchannels(2)
+                wf.setsampwidth(2)
+                wf.setframerate(48000)
+                wf.writeframes(b"\x00\x00" * n * 2)
+            wavs_out.append(dst)
+    else:
+        from video_dub.spatial.panner import batch_spatialize
+        wavs_out = batch_spatialize(
+            wavs, locations, out_dir,
+            default_azimuth=0.0,
+            min_confidence=ctx.config.spatial.min_confidence,
+        )
+
+    ctx.progress(name, 1.0)
+    ctx.step_done(name)
+    ctx.log(f"[done] {name}: {len(wavs_out)} 个 binaural wav")
+    return wavs_out
 
 
 def step_align(ctx: JobContext, segs: Segments, wavs: list[Path]) -> Path:
@@ -248,6 +365,21 @@ def run_job(ctx: JobContext) -> Path:
 
     step_extract_audio(ctx)
     segs_raw = step_asr(ctx)
+
+    # CLI 自动流程：ASR 后自动从原声提取参考音并注入 speakers，让 TTS 能做
+    # 原声克隆。GUI 走 run_job_from_asr()，会自己弹窗选择音色，这里不重复注入。
+    if not ctx.dry_run:
+        from video_dub.voice_clone.runner import build_original_voice_mapping
+        refs_dir = ctx.paths.job_dir / "voice_refs"
+        original_refs = build_original_voice_mapping(
+            ctx.paths.source_audio, segs_raw, refs_dir, ctx,
+        )
+        for spk, pack in original_refs.items():
+            # 用户已在 config 里手动指定的不覆盖
+            ctx.config.tts.speakers.setdefault(spk, pack)
+        if original_refs:
+            ctx.log("[pipeline] 自动启用原声克隆: " + ", ".join(original_refs.keys()))
+
     return run_job_from_asr(ctx, segs_raw)
 
 def run_job_from_asr(ctx: JobContext, segs_raw: Segments) -> Path:
@@ -258,9 +390,11 @@ def run_job_from_asr(ctx: JobContext, segs_raw: Segments) -> Path:
     ctx.paths.ensure_dirs()
 
     segs_translated = step_translate(ctx, segs_raw)
+    locations = step_localize(ctx, segs_raw)
     wavs = step_tts(ctx, segs_translated)
     step_qa(ctx, segs_translated, wavs)
-    step_align(ctx, segs_translated, wavs)
+    wavs_binaural = step_spatialize(ctx, segs_translated, wavs, locations)
+    step_align(ctx, segs_translated, wavs_binaural)
     step_separate(ctx)
     out = step_mux(ctx)
 

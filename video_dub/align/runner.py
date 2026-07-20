@@ -35,6 +35,13 @@ SAMPLE_RATE = 48000
 # ---------- 工具 ----------
 
 
+def _probe_channels(path: Path) -> int:
+    """探测 wav 声道数。"""
+    import wave as wavemod
+    with wavemod.open(str(path), "rb") as w:
+        return w.getnchannels()
+
+
 def _atempo_chain(tempo: float) -> str:
     """ffmpeg atempo 单次限制 0.5–2.0，超出链式拼接。
 
@@ -74,14 +81,14 @@ def _write_srt(segs: Segments, path: Path) -> None:
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
-def _silence_wav(path: Path, duration_s: float) -> None:
+def _silence_wav(path: Path, duration_s: float, channels: int = 1) -> None:
     """生成一段指定时长的静音 wav。"""
     n_samples = max(1, int(duration_s * SAMPLE_RATE))
     with wave.open(str(path), "wb") as wf:
-        wf.setnchannels(1)
+        wf.setnchannels(channels)
         wf.setsampwidth(2)
         wf.setframerate(SAMPLE_RATE)
-        wf.writeframes(b"\x00\x00" * n_samples)
+        wf.writeframes(b"\x00\x00" * n_samples * channels)
 
 
 def _mix_at_timestamps(
@@ -89,6 +96,8 @@ def _mix_at_timestamps(
     segs: Segments,
     out: Path,
     total_dur_s: float,
+    cfg: AlignConfig,
+    channels: int = 1,
 ) -> None:
     """把多个 wav 按 seg.start 时间戳偏移后用 amix 累加，截断到 total_dur_s。
 
@@ -130,6 +139,7 @@ def _mix_at_timestamps(
         "-filter_complex", filter_complex,
         "-map", "[out]",
         "-ar", str(SAMPLE_RATE),
+        "-ac", str(channels),
         "-c:a", "pcm_s16le",
         str(out),
     ])
@@ -146,7 +156,7 @@ def _align_one_segment(
 
     if not wav_in.exists() or wav_in.stat().st_size == 0:
         # wav 异常，直接写静音
-        _silence_wav(wav_out, target_dur)
+        _silence_wav(wav_out, target_dur, channels=2)
         return target_dur, False
 
     # 先裁掉 TTS 输出的首尾静音再算时长比：TTS 经常慢起 + 尾部留白，
@@ -168,7 +178,7 @@ def _align_one_segment(
 
     gen_dur = probe_duration(wav_in)
     if gen_dur <= 0:
-        _silence_wav(wav_out, target_dur)
+        _silence_wav(wav_out, target_dur, channels=_probe_channels(wav_in))
         return target_dur, False
 
     # ratio 是时长比（目标/生成）：>1 表示要拉长，<1 表示要缩短。
@@ -207,7 +217,7 @@ def _align_one_segment(
     else:
         # 太短：补静音到 target_dur
         silence = wav_out.with_suffix(".silence.wav")
-        _silence_wav(silence, target_dur - gen_dur)
+        _silence_wav(silence, target_dur - gen_dur, channels=_probe_channels(wav_in))
         run_ffmpeg([
             "-i", str(wav_in),
             "-i", str(silence),
@@ -256,7 +266,9 @@ def run_align(wavs: list[Path], segs: Segments, ctx: JobContext) -> Path:
                     ensure_ascii=False, indent=2), encoding="utf-8")
 
     # 2. 按 seg.start 时间戳 amix 拼起来，截断到 total_dur
-    _mix_at_timestamps(aligned_wavs, segs, ctx.paths.aligned_audio, total_dur)
+    channels = _probe_channels(aligned_wavs[0]) if aligned_wavs else 1
+    _mix_at_timestamps(aligned_wavs, segs, ctx.paths.aligned_audio, total_dur,
+                       cfg=cfg, channels=channels)
 
     # 3. SRT 字幕
     _write_srt(segs, ctx.paths.subtitle_srt)

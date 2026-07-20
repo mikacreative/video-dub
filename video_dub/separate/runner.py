@@ -49,9 +49,10 @@ def _build_graph(src_audio: Path, out_dir: Path, model_name: str) -> dict:
 def run_separate(ctx: JobContext) -> Path:
     """分离伴奏，落到 paths.bgm_audio。失败直接抛错（可用 separate.enabled 关闭整步）。"""
     cfg = ctx.config.separate
-    src = ctx.paths.source_audio_full
+    # 用统一后的 Binaural 工作轨做分离，保证 VR/空间音频场景下 BGM 保留空间感
+    src = ctx.paths.source_audio_binaural
     if not src.exists():
-        raise FileNotFoundError(f"完整音轨不存在: {src}（先跑 extract step）")
+        raise FileNotFoundError(f"Binaural 工作轨不存在: {src}（先跑 extract step）")
 
     client = ComfyUIClient(cfg.comfyui_url)
     if not client.health_check():

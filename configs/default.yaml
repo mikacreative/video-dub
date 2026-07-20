@@ -97,6 +97,11 @@ align:
   max_compress_ratio: 0.7 # 最慢 0.7x 压缩
   silence_pad_ms: 150    # 句尾静音
 
+spatial:
+  spatial_format: auto   # auto / ambisonics / binaural / stereo
+  speaker_angle_deg: 30.0
+  min_confidence: 0.3    # 方位估计置信度低于此值则回退居中
+
 mux:
   video_codec: copy
   audio_codec: aac
