@@ -49,6 +49,7 @@ class JobPaths(BaseModel):
     tts_dir: Path = Path()            # 04_tts/
     aligned_audio: Path = Path()       # 05_aligned.wav（配音人声轨）
     bgm_audio: Path = Path()          # 05_bgm.wav（分离出的伴奏/环境声，可能不存在）
+    vocals_audio: Path = Path()       # 05_vocals.wav（分离出的人声，供语音克隆参考音提取）
     subtitle_srt: Path = Path()       # 06_subs.srt
     spatial_report: Path = Path()     # 05_spatial_report.json（方位估计结果）
     output_video: Path                # out.mp4
@@ -68,6 +69,7 @@ class JobPaths(BaseModel):
             tts_dir=job_dir / "04_tts",
             aligned_audio=job_dir / "05_aligned.wav",
             bgm_audio=job_dir / "05_bgm.wav",
+            vocals_audio=job_dir / "05_vocals.wav",
             subtitle_srt=job_dir / "06_subs.srt",
             spatial_report=job_dir / "05_spatial_report.json",
             output_video=job_dir / "out.mp4",

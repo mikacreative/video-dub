@@ -121,6 +121,18 @@ class SeparateConfig(BaseModel):
     timeout_s: float = 600.0
 
 
+class VoiceCloneConfig(BaseModel):
+    """语音克隆参考音提取配置。
+
+    长视频场景下，说话片段可能被 BGM、环境噪音打断，因此需要更宽松的评估策略。
+    """
+
+    enabled: bool = True
+    min_duration_s: float = 3.0
+    max_duration_s: float = 15.0
+    use_separated_vocals: bool = True
+
+
 class SpatialConfig(BaseModel):
     """空间音频处理配置。
 
@@ -162,6 +174,7 @@ class AppConfig(BaseModel):
     align: AlignConfig = Field(default_factory=AlignConfig)
     mux: MuxConfig = Field(default_factory=MuxConfig)
     spatial: SpatialConfig = Field(default_factory=SpatialConfig)
+    voice_clone: VoiceCloneConfig = Field(default_factory=VoiceCloneConfig)
 
 
 def load_config(path: Path | None = None) -> AppConfig:

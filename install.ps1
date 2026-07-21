@@ -1,4 +1,4 @@
-﻿# video-dub 一键安装脚本
+# video-dub 一键安装脚本
 # 用途：首次使用前安装依赖（核心 + ASR + 翻译 + GUI）
 # 运行：install.bat 会自动调用本脚本
 
@@ -52,14 +52,35 @@ if (Test-Path ".venv") {
     }
 }
 
-# 3/4 安装依赖
+# 3/4 安装依赖（先装核心 + GUI，再单独装 CUDA 版 torch）
 Write-Host ""
-Write-Host "[3/4] 安装依赖（核心 + ASR + 翻译 + GUI）..."
-Write-Host "      首次安装需要下载 torch (~2GB)，请耐心等待"
-Write-Host ""
-uv sync --extra runtime --extra gui
+Write-Host "[3/4] 安装依赖（核心 + GUI）..."
+uv sync --extra gui
 if ($LASTEXITCODE -ne 0) {
-    Write-Error "依赖安装失败"
+    Write-Error "核心依赖安装失败"
+    exit 1
+}
+
+Write-Host ""
+Write-Host "[3/4] 安装 CUDA 版 PyTorch（约 2GB，请耐心等待）..."
+Write-Host "      如果网络较慢，可考虑使用国内镜像加速"
+Write-Host ""
+uv pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "PyTorch CUDA 版安装失败，尝试回退到 CPU 版..."
+    uv pip install torch torchaudio
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "PyTorch 安装失败"
+        exit 1
+    }
+    Write-Host "      已回退到 CPU 版 PyTorch（ASR 性能会较慢）"
+}
+
+Write-Host ""
+Write-Host "[3/4] 安装运行时依赖（ASR + 翻译）..."
+uv sync --extra runtime
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "运行时依赖安装失败"
     exit 1
 }
 
