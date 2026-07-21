@@ -14,7 +14,7 @@ paths:
 
 asr:
   engine: whisperx
-  device: cpu            # cpu / cuda
+  device: cuda            # cpu / cuda
   model: models/faster-whisper-large-v3    # 本地路径绕开 hf_hub_download
   language: auto         # auto / en / ja
   align: false           # true 会下载 wav2vec2，受 hf-mirror redirect 限制
@@ -76,6 +76,17 @@ tts:
   sample_rate: 24000
   comfyui_url: http://127.0.0.1:8189
 
+# 语音克隆参考音提取配置
+voice_clone:
+  # 是否启用自动语音克隆（从原声提取参考音）
+  enabled: true
+  # 参考音最短时长（秒）
+  min_duration_s: 3.0
+  # 参考音最长时长（秒）
+  max_duration_s: 15.0
+  # 是否使用分离后的纯净人声提取参考音（需要 separate.enabled=true）
+  use_separated_vocals: true
+
 # 反向转写 QA：TTS 生成的 wav 转回文字与应念文本比对，念错/漏字会被点名。
 # 警告不阻断，报告写 qa_report.json。
 qa:
@@ -96,6 +107,11 @@ align:
   max_stretch_ratio: 1.5 # 最快 1.5x 拉伸
   max_compress_ratio: 0.7 # 最慢 0.7x 压缩
   silence_pad_ms: 150    # 句尾静音
+
+spatial:
+  spatial_format: auto   # auto / ambisonics / binaural / stereo
+  speaker_angle_deg: 30.0
+  min_confidence: 0.3    # 方位估计置信度低于此值则回退居中
 
 mux:
   video_codec: copy

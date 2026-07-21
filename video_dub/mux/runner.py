@@ -46,9 +46,10 @@ def run_mux(ctx: JobContext) -> Path:
     if soft_subs:
         inputs.extend(["-i", str(srt)])
 
-    # 音频总线：人声居中铺成立体声；有 BGM 就叠上（BGM 保持原电平），
-    # 最后过 EBU R128 响度归一（-16 LUFS 是网络视频通行标准）。
-    filters = ["[1:a]aresample=48000,pan=stereo|c0=0.707*c0|c1=0.707*c0[voice]"]
+    # 音频总线：人声轨已是 Binaural 立体声（M7 空间化后），直接采样率匹配；
+    # 有 BGM 就叠上（BGM 保持原电平），最后过 EBU R128 响度归一
+    # （-16 LUFS 是网络视频通行标准）。
+    filters = ["[1:a]aresample=48000,aformat=channel_layouts=stereo[voice]"]
     if has_bgm:
         filters.append("[2:a]aresample=48000,aformat=channel_layouts=stereo[bgm]")
         filters.append("[voice][bgm]amix=inputs=2:duration=longest"

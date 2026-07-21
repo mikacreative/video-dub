@@ -43,12 +43,15 @@ class JobPaths(BaseModel):
     source_video: Path
     source_audio: Path = Path()       # 01_source.wav（16k mono，仅供 ASR/聚类）
     source_audio_full: Path = Path()  # 01_source_full.wav（原始采样率/声道，供人声分离）
+    source_audio_binaural: Path = Path()  # 01_source_binaural.wav（统一后的 Binaural 工作轨）
     segments_raw: Path = Path()       # 02_segments_raw.json
     segments_translated: Path = Path()  # 03_translated.json
     tts_dir: Path = Path()            # 04_tts/
     aligned_audio: Path = Path()       # 05_aligned.wav（配音人声轨）
     bgm_audio: Path = Path()          # 05_bgm.wav（分离出的伴奏/环境声，可能不存在）
+    vocals_audio: Path = Path()       # 05_vocals.wav（分离出的人声，供语音克隆参考音提取）
     subtitle_srt: Path = Path()       # 06_subs.srt
+    spatial_report: Path = Path()     # 05_spatial_report.json（方位估计结果）
     output_video: Path                # out.mp4
 
     model_config = {"arbitrary_types_allowed": True}
@@ -60,12 +63,15 @@ class JobPaths(BaseModel):
             source_video=source_video,
             source_audio=job_dir / "01_source.wav",
             source_audio_full=job_dir / "01_source_full.wav",
+            source_audio_binaural=job_dir / "01_source_binaural.wav",
             segments_raw=job_dir / "02_segments_raw.json",
             segments_translated=job_dir / "03_translated.json",
             tts_dir=job_dir / "04_tts",
             aligned_audio=job_dir / "05_aligned.wav",
             bgm_audio=job_dir / "05_bgm.wav",
+            vocals_audio=job_dir / "05_vocals.wav",
             subtitle_srt=job_dir / "06_subs.srt",
+            spatial_report=job_dir / "05_spatial_report.json",
             output_video=job_dir / "out.mp4",
         )
 

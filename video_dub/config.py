@@ -121,6 +121,32 @@ class SeparateConfig(BaseModel):
     timeout_s: float = 600.0
 
 
+class VoiceCloneConfig(BaseModel):
+    """语音克隆参考音提取配置。
+
+    长视频场景下，说话片段可能被 BGM、环境噪音打断，因此需要更宽松的评估策略。
+    """
+
+    enabled: bool = True
+    min_duration_s: float = 3.0
+    max_duration_s: float = 15.0
+    use_separated_vocals: bool = True
+
+
+class SpatialConfig(BaseModel):
+    """空间音频处理配置。
+
+    VR 视频音轨常见格式：普通立体声 / Binaural / 4 声道 AmbiX（FOA）。
+    auto 探测：按 ffprobe 的声道布局与声道数推断；推断不了就当 stereo 处理。
+    """
+
+    spatial_format: str = "auto"  # auto / ambisonics / binaural / stereo
+    # FOA → Binaural 解码用的虚拟扬声器张角（±speaker_angle）。30° 是标准近场监听角。
+    speaker_angle_deg: float = 30.0
+    # 方位估计的置信度下限：低于此值的空间化回退到居中立体声
+    min_confidence: float = 0.3
+
+
 class AlignConfig(BaseModel):
     method: str = "ffmpeg_atempo"
     tolerance_ms: int = 200
@@ -147,6 +173,8 @@ class AppConfig(BaseModel):
     separate: SeparateConfig = Field(default_factory=SeparateConfig)
     align: AlignConfig = Field(default_factory=AlignConfig)
     mux: MuxConfig = Field(default_factory=MuxConfig)
+    spatial: SpatialConfig = Field(default_factory=SpatialConfig)
+    voice_clone: VoiceCloneConfig = Field(default_factory=VoiceCloneConfig)
 
 
 def load_config(path: Path | None = None) -> AppConfig:

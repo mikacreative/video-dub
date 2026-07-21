@@ -29,8 +29,6 @@ runtime = [
     # pyannote 4.x 全系要求 torchaudio>=2.8（旧 pin torch<2.6 是为 pyannote 3.x
     # 的 AudioMetaData 设的，随 3.x 一起过时）
     "pyannote-audio>=4.0.7",
-    "torch>=2.8,<3.0",
-    "torchaudio>=2.8,<3.0",
 ]
 
 # GUI + 打包
