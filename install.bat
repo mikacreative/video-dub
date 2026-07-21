@@ -5,6 +5,7 @@ REM 双击或在 cmd 里运行：install.bat
 
 setlocal
 cd /d "%~dp0"
+chcp 65001 >nul
 
 powershell -NoProfile -ExecutionPolicy ByPass -File "%~dp0install.ps1"
 if errorlevel 1 (

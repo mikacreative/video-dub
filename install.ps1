@@ -1,4 +1,4 @@
-# video-dub 一键安装脚本
+﻿# video-dub 一键安装脚本
 # 用途：首次使用前安装依赖（核心 + ASR + 翻译 + GUI）
 # 运行：install.bat 会自动调用本脚本
 
@@ -62,18 +62,59 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host ""
-Write-Host "[3/4] 安装 CUDA 版 PyTorch（约 2GB，请耐心等待）..."
-Write-Host "      如果网络较慢，可考虑使用国内镜像加速"
-Write-Host ""
-uv pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "PyTorch CUDA 版安装失败，尝试回退到 CPU 版..."
-    uv pip install torch torchaudio
+Write-Host "[3/4] 检查已安装的 PyTorch..."
+$torchCheck = uv run python -c "
+import sys
+try:
+    import torch
+    has_cuda = torch.cuda.is_available()
+    version = torch.__version__
+    gpu_count = torch.cuda.device_count()
+    if has_cuda:
+        gpu_name = torch.cuda.get_device_name(0)
+        print(f'OK_CUDA|{version}|{gpu_count}|{gpu_name}')
+    else:
+        print(f'OK_CPU|{version}')
+except ImportError:
+    print('NOT_INSTALLED')
+except Exception as e:
+    print(f'ERROR|{e}')
+"
+
+if ($torchCheck -match 'OK_CUDA') {
+    $parts = $torchCheck -split '\|'
+    $version = $parts[1]
+    $gpuCount = $parts[2]
+    $gpuName = $parts[3]
+    Write-Host "      检测到 CUDA 版 PyTorch $version（$gpuCount 块 GPU：$gpuName）"
+    Write-Host "      跳过安装，使用已有的版本"
+} elseif ($torchCheck -match 'OK_CPU') {
+    $parts = $torchCheck -split '\|'
+    $version = $parts[1]
+    Write-Host "      检测到 CPU 版 PyTorch $version"
+    Write-Host "      安装 CUDA 版以获得更好性能（约 2GB，请耐心等待）..."
+    Write-Host "      如果网络较慢，可考虑使用国内镜像加速"
+    Write-Host ""
+    uv pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
     if ($LASTEXITCODE -ne 0) {
-        Write-Error "PyTorch 安装失败"
-        exit 1
+        Write-Error "PyTorch CUDA 版安装失败，保留 CPU 版..."
+    } else {
+        Write-Host "      CUDA 版安装成功"
     }
-    Write-Host "      已回退到 CPU 版 PyTorch（ASR 性能会较慢）"
+} else {
+    Write-Host "      未安装 PyTorch，安装 CUDA 版（约 2GB，请耐心等待）..."
+    Write-Host "      如果网络较慢，可考虑使用国内镜像加速"
+    Write-Host ""
+    uv pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "PyTorch CUDA 版安装失败，尝试回退到 CPU 版..."
+        uv pip install torch torchaudio
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "PyTorch 安装失败"
+            exit 1
+        }
+        Write-Host "      已回退到 CPU 版 PyTorch（ASR 性能会较慢）"
+    }
 }
 
 Write-Host ""
